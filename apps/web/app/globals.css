@@ -104,3 +104,48 @@ select {
 :root.dark .text-emerald-600 {
   color: #6ee7b7;
 }
+
+@media print {
+  :root:has(.submission-print) {
+    --app-background: white;
+    --app-foreground: black;
+  }
+
+  body:has(.submission-print) {
+    color-scheme: light;
+  }
+
+  body:has(.submission-print),
+  .workspace-layout:has(.submission-print) {
+    min-height: 0;
+  }
+
+  .workspace-layout:has(.submission-print) {
+    background: transparent;
+  }
+
+  .workspace-layout:has(.submission-print) > header,
+  .workspace-layout-body:has(.submission-print) > aside,
+  .submission-detail > :not(.submission-print),
+  body:has(.submission-print) > nextjs-portal {
+    display: none;
+  }
+
+  .workspace-layout-body:has(.submission-print) {
+    display: block;
+    max-width: none;
+  }
+
+  .workspace-layout-body:has(.submission-print) > main {
+    padding: 0;
+  }
+
+  .submission-print {
+    box-decoration-break: clone;
+    padding: 14mm 16mm;
+    font-family: Arial, sans-serif;
+    font-size: 11pt;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+}

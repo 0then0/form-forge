@@ -252,6 +252,13 @@ With the **New** filter active, marked responses disappear from the list. If
 any selected response is no longer available, Form Forge cancels the entire
 batch and refreshes the list so you can review your selection.
 
+### Print a response
+
+Open an individual response in **Submissions** and choose **Print / Save as
+PDF**. To keep a PDF, select your browser's PDF destination. The document
+includes the answers in their published question order, the published version,
+the submission time in UTC and the submission ID.
+
 ### CSV export
 
 CSV export uses the same filters as the list, but always includes every answer
