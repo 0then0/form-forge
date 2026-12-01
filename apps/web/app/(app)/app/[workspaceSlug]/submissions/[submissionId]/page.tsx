@@ -3,7 +3,9 @@ import { Alert, Badge, Card, CardContent, CardHeader } from "@form-forge/ui";
 import Link from "next/link";
 
 import { canEdit, requireWorkspace } from "@/auth/permissions";
+import { PrintSubmissionButton } from "@/components/submissions/print-submission-button";
 import { SubmissionActions } from "@/components/submissions/submission-actions";
+import { SubmissionPrintDocument } from "@/components/submissions/submission-print-document";
 import { RetryButton } from "@/components/deliveries/retry-button";
 import { LocalDateTime } from "@/components/local-date-time";
 import { getSubmissionDetail } from "@/services/submissions";
@@ -34,7 +36,7 @@ export default async function SubmissionDetailPage({
   );
 
   return (
-    <div>
+    <div className="submission-detail">
       <Link
         href={`/app/${workspaceSlug}/submissions`}
         className="text-sm text-slate-600 hover:text-slate-950"
@@ -51,9 +53,12 @@ export default async function SubmissionDetailPage({
             <LocalDateTime value={detail.submission.createdAt} />
           </p>
         </div>
-        <Badge tone={statusTone[detail.submission.deliveryStatus]}>
-          {detail.submission.deliveryStatus}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={statusTone[detail.submission.deliveryStatus]}>
+            {detail.submission.deliveryStatus}
+          </Badge>
+          <PrintSubmissionButton />
+        </div>
       </div>
 
       <SubmissionActions
@@ -243,6 +248,7 @@ export default async function SubmissionDetailPage({
           </Card>
         </aside>
       </div>
+      <SubmissionPrintDocument schema={schema} submission={detail.submission} />
     </div>
   );
 }

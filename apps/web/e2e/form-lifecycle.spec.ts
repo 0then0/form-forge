@@ -349,8 +349,245 @@ const createPublishedFixture = async (
     { data: { expectedRevision: form.updatedAt, schema } },
   );
   expect(published.status()).toBe(201);
-  return { form, versionId: (await published.json()).data.id as string };
+  const version = (await published.json()).data as {
+    id: string;
+    draftRevision: string;
+  };
+  return {
+    form,
+    schema,
+    versionId: version.id,
+    draftRevision: version.draftRevision,
+  };
 };
+
+test("prints one response using the published version it answered", async ({
+  page,
+}, testInfo) => {
+  test.slow();
+  const field = { required: false, width: "full" } as const;
+  const originalOption = { label: "Morning session", value: "morning" };
+  const track = {
+    ...field,
+    id: crypto.randomUUID(),
+    key: "track",
+    type: "select",
+    label: "Which session can you attend?",
+    options: [originalOption],
+  } satisfies FormSchemaV1["fields"][number];
+  const { form, schema, versionId, draftRevision } =
+    await createPublishedFixture(page, [
+      track,
+      {
+        ...field,
+        id: crypto.randomUUID(),
+        key: "notes",
+        type: "longText",
+        label: "Coordinator notes",
+      },
+      {
+        ...field,
+        id: crypto.randomUUID(),
+        key: "confirmed",
+        type: "checkbox",
+        label: "Already confirmed",
+      },
+      {
+        ...field,
+        id: crypto.randomUUID(),
+        key: "quantity",
+        type: "number",
+        label: "Additional guests",
+      },
+    ]);
+
+  const referrer = "https://example.com/private-source";
+  await pool.query("update forms set collect_metadata = true where id = $1", [
+    form.id,
+  ]);
+  const notes = [
+    "Начало подробного ответа.",
+    "",
+    ...Array.from(
+      { length: 112 },
+      (_, index) => `Строка ${index + 1}. Детали для координатора встречи.`,
+    ),
+    "",
+    "Окончание длинного ответа.",
+  ].join("\n");
+  const submitted = await page.request.post(`/api/forms/${form.slug}/submit`, {
+    data: {
+      versionId,
+      values: {
+        track: originalOption.value,
+        notes,
+        confirmed: false,
+        quantity: 0,
+      },
+      context: {
+        referrer,
+        utm: { utm_source: "private-campaign" },
+        visitorId: "private-visitor",
+      },
+    },
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+  });
+  expect(submitted.status()).toBe(201);
+  const submissionId = (await submitted.json()).data.submissionId as string;
+  const {
+    rows: [stored],
+  } = await pool.query<{ created_at: Date; fingerprint_hash: string }>(
+    "select created_at, fingerprint_hash from submissions where id = $1",
+    [submissionId],
+  );
+  if (!stored) throw new Error("Missing submitted response");
+
+  const revisedTitle = "Revised coordination form";
+  const revised = await page.request.post(
+    `/api/admin/workspaces/${workspaceSlug}/forms/${form.id}/publish`,
+    {
+      data: {
+        expectedRevision: draftRevision,
+        schema: {
+          ...schema,
+          title: revisedTitle,
+          fields: [
+            ...schema.fields.slice(1).reverse(),
+            {
+              ...track,
+              label: "Which session do you prefer now?",
+              options: [{ ...originalOption, label: "Afternoon session" }],
+            },
+          ],
+        },
+      },
+    },
+  );
+  expect(revised.status()).toBe(201);
+  await expect(revised.json()).resolves.toMatchObject({
+    data: { versionNumber: 2 },
+  });
+
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(`/app/${workspaceSlug}/submissions`);
+  await page.getByRole("link", { name: revisedTitle, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: `${revisedTitle} submission` }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Delivery history", { exact: true }),
+  ).toBeVisible();
+  for (const privateValue of [
+    referrer,
+    "private-campaign",
+    stored.fingerprint_hash,
+  ]) {
+    await expect(page.getByText(privateValue)).toBeVisible();
+  }
+  const printout = page.getByRole("article", { name: form.name, exact: true });
+  await expect(printout).toHaveCount(0);
+
+  const print = page.getByRole("button", { name: "Print / Save as PDF" });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect(print).toBeVisible();
+  await page.evaluate(() => {
+    window.print = () => document.body.setAttribute("data-print-requested", "");
+  });
+  await print.press("Enter");
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-print-requested",
+    "",
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ media: "print" });
+
+  await expect(printout.getByRole("heading", { level: 1 })).toHaveText(
+    form.name,
+  );
+  await expect(printout.locator("header dt")).toHaveText([
+    "Published version",
+    "Submitted at",
+    "Submission ID",
+  ]);
+  await expect(printout.locator("header dd")).toHaveText([
+    "1",
+    / UTC$/,
+    submissionId,
+  ]);
+  await expect(printout.locator("time")).toHaveAttribute(
+    "datetime",
+    stored.created_at.toISOString(),
+  );
+  const answers = printout.getByRole("region", { name: "Answers" });
+  await expect(answers.locator("dt")).toHaveText(
+    schema.fields.map(({ label }) => label),
+  );
+  const values = answers.locator("dd");
+  expect(await values.allTextContents()).toEqual([
+    originalOption.label,
+    notes,
+    "false",
+    "0",
+  ]);
+  await expect(values.nth(1)).toHaveCSS("white-space", "pre-wrap");
+  // biome-ignore lint/performance/useDomNodeTextContent: Compare only text rendered by the print stylesheet.
+  const printedText = await printout.innerText();
+  await expect(page.locator("body")).toHaveText(printedText, {
+    useInnerText: true,
+  });
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  await page.pdf({
+    path: testInfo.outputPath("printed-submission.pdf"),
+    format: "A4",
+    preferCSSPageSize: true,
+    displayHeaderFooter: true,
+  });
+
+  await page.emulateMedia({ media: "screen" });
+  await expect(print).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Mark as processed" }),
+  ).toBeVisible();
+
+  const otherWorkspaceSlug = `e2e-${crypto.randomUUID()}`;
+  await pool.query(
+    `with other_workspace as (
+       insert into workspaces (name, slug)
+       values ('Other Playwright workspace', $1) returning id
+     )
+     insert into memberships (workspace_id, user_id, role)
+     select other_workspace.id, sessions.user_id, 'viewer'
+     from other_workspace cross join sessions where sessions.session_token = $2`,
+    [otherWorkspaceSlug, sessionToken],
+  );
+  const deniedPath = `/${otherWorkspaceSlug}/submissions/${submissionId}`;
+  const denied = await page.request.get(`/api/admin/workspaces${deniedPath}`);
+  expect(denied.status()).toBe(404);
+  await page.goto(`/app${deniedPath}`);
+  await expect(
+    page.getByRole("heading", { name: "Submissions unavailable" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Workspace" }),
+  ).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(printout).toHaveCount(0);
+
+  // Current submissions validate option codes; seed the older stored shape.
+  const legacyOption = "legacy-session-code";
+  const {
+    rows: [legacy],
+  } = await pool.query<{ id: string }>(
+    `insert into submissions (form_id, form_version_id, received_values, normalized_values, utm, idempotency_key)
+     values ($1, $2, jsonb_build_object('track', $3::text), jsonb_build_object('track', $3::text), '{}', $4)
+     returning id`,
+    [form.id, versionId, legacyOption, crypto.randomUUID()],
+  );
+  if (!legacy) throw new Error("Missing legacy response");
+  await page.goto(`/app/${workspaceSlug}/submissions/${legacy.id}`);
+  await expect(answers.locator("dd")).toHaveText([legacyOption]);
+});
 
 test("manages intake, private metadata, processing, columns, filtered CSV and confirmed deletion", async ({
   page,

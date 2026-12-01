@@ -7,6 +7,11 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Print or save an individual response as a PDF using the title, question order
+  and option labels from the published version the respondent answered.
+
 ## [0.7.0] - 2026-11-24
 
 ### Added

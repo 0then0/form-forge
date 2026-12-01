@@ -29,7 +29,7 @@ export default async function WorkspaceLayout({
   const workspaces = await listUserWorkspaces(workspace.user.id);
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="workspace-layout min-h-screen bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-16 max-w-screen-2xl items-center gap-2 px-4 sm:gap-4 sm:px-6">
           <Link
@@ -82,7 +82,7 @@ export default async function WorkspaceLayout({
           </div>
         </div>
       </header>
-      <div className="mx-auto grid max-w-screen-2xl grid-cols-1 md:grid-cols-[220px_1fr]">
+      <div className="workspace-layout-body mx-auto grid max-w-screen-2xl grid-cols-1 md:grid-cols-[220px_1fr]">
         <aside className="border-b border-slate-200 bg-white p-3 md:min-h-[calc(100vh-4rem)] md:border-r md:border-b-0">
           <nav
             aria-label="Workspace"
