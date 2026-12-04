@@ -27,8 +27,11 @@ import {
   MAX_DAILY_DELIVERIES,
 } from "@/lib/usage-policy";
 import { consumeUsage, consumeSubmissionRate } from "./usage";
-import { isIntakeClosed } from "@/lib/form-policy";
-import { getPublicFormMessages } from "@/lib/public-form-messages";
+import { getIntakeState } from "@/lib/form-policy";
+import {
+  formatIntakeOpening,
+  getPublicFormMessages,
+} from "@/lib/public-form-messages";
 import { hashDeletedSubmissionKey } from "@/lib/deleted-submission-key";
 
 const hashFingerprint = (value: string): string =>
@@ -38,6 +41,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
   const [form] = await db
     .select({
       paused: forms.paused,
+      opensAt: forms.opensAt,
       closesAt: forms.closesAt,
       maxAccepted: forms.maxAccepted,
       acceptedCount: forms.acceptedCount,
@@ -48,6 +52,9 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
       publishedVersionId: forms.publishedVersionId,
       slug: forms.slug,
       status: forms.status,
+      epochMs: sql`extract(epoch from statement_timestamp()) * 1000`.mapWith(
+        Number,
+      ),
     })
     .from(forms)
     .where(eq(forms.slug, slug))
@@ -74,6 +81,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
     .limit(1);
   if (!version) throw notFoundError("Published form version not found");
   const schema = formSchemaV1Schema.parse(version.schema);
+  const intake = getIntakeState(form, new Date(form.epochMs));
 
   return {
     form: {
@@ -83,11 +91,14 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
       collectMetadata: form.collectMetadata,
     },
     intake: {
-      closed: isIntakeClosed(form),
+      closed: intake.status !== "open",
+      opensAt: form.opensAt?.toISOString() ?? null,
       closesAt: form.closesAt?.toISOString() ?? null,
       message:
-        form.closedMessage ||
-        getPublicFormMessages(schema.settings.language).closed,
+        intake.status === "scheduled"
+          ? formatIntakeOpening(intake.opensAt, schema.settings.language)
+          : form.closedMessage ||
+            getPublicFormMessages(schema.settings.language).closed,
     },
     version: { ...version, schema },
   };
@@ -234,15 +245,26 @@ export const receiveSubmission = async ({
 
     // The form row lock serializes admission with policy changes and deletion.
     // Idempotent successes above remain successful even when intake has closed.
-    const clock = await tx.execute<{ epochMs: string }>(
+    const { rows } = await tx.execute<{ epochMs: string }>(
       sql`select extract(epoch from clock_timestamp()) * 1000 as "epochMs"`,
     );
-    if (
-      isIntakeClosed(
-        activeForm,
-        new Date(Number(clock.rows[0]?.epochMs ?? Date.now())),
-      )
-    ) {
+    const clock = rows[0];
+    if (!clock) throw new Error("PostgreSQL did not return the admission time");
+    const intake = getIntakeState(activeForm, new Date(Number(clock.epochMs)));
+    if (intake.status === "scheduled") {
+      throw new AppError(
+        "CONFLICT",
+        formatIntakeOpening(
+          intake.opensAt,
+          published.version.schema.settings.language,
+        ),
+        409,
+        undefined,
+        undefined,
+        { closedIntake: { customMessage: null, opensAt: intake.opensAt } },
+      );
+    }
+    if (intake.status === "closed") {
       throw new AppError(
         "CONFLICT",
         activeForm.closedMessage || getPublicFormMessages().closed,

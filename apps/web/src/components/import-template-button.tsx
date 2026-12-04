@@ -1,5 +1,8 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
+import { fieldTypeLabels } from "@/lib/i18n/labels";
+import type { Translate } from "@/lib/i18n/locale";
 import { MAX_FORM_TEMPLATE_BYTES } from "@form-forge/form-schema";
 import {
   Button,
@@ -28,28 +31,18 @@ type TemplatePreview = {
   fields: {
     key: string;
     label: string;
-    type: string;
+    type: keyof typeof fieldTypeLabels;
     required: boolean;
     optionCount: number | null;
     visibleWhen: string | null;
   }[];
 };
 
-const fieldTypeLabels: Record<string, string> = {
-  checkbox: "Checkbox",
-  date: "Date",
-  email: "Email",
-  longText: "Long text",
-  number: "Number",
-  select: "Select",
-  shortText: "Short text",
-};
-
-const errorDetails = (error: unknown): string[] =>
+const errorDetails = (error: unknown, t: Translate): string[] =>
   error instanceof ClientApiError && error.fieldErrors
     ? Object.entries(error.fieldErrors).flatMap(([path, messages]) =>
         messages.map((message) =>
-          path === "_root" ? message : `${path}: ${message}`,
+          path === "_root" ? t(message) : `${path}: ${t(message)}`,
         ),
       )
     : [];
@@ -63,6 +56,7 @@ export const ImportTemplateButton = ({
   workspaceName: string;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<{ raw: string; preview: TemplatePreview }>();
@@ -81,8 +75,8 @@ export const ImportTemplateButton = ({
 
   const fail = (caught: unknown, fallback: string) =>
     setError({
-      message: caught instanceof Error ? caught.message : fallback,
-      details: errorDetails(caught),
+      message: caught instanceof Error ? t(caught.message) : fallback,
+      details: errorDetails(caught, t),
     });
 
   const selectFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -92,7 +86,9 @@ export const ImportTemplateButton = ({
     if (!selected) return;
     if (selected.size > MAX_FORM_TEMPLATE_BYTES) {
       setError({
-        message: `The file is larger than ${MAX_FORM_TEMPLATE_BYTES / 1_000_000} MB.`,
+        message: t("The file is larger than {limit} MB.", {
+          limit: MAX_FORM_TEMPLATE_BYTES / 1_000_000,
+        }),
         details: [],
       });
       return;
@@ -107,12 +103,12 @@ export const ImportTemplateButton = ({
       });
       const preview = await readApiData<TemplatePreview>(
         response,
-        "Could not read the template",
+        t("Could not read the template"),
       );
       if (current === selection.current) setFile({ raw, preview });
     } catch (caught) {
       if (current === selection.current)
-        fail(caught, "Could not read the template");
+        fail(caught, t("Could not read the template"));
     } finally {
       if (current === selection.current) setPending(undefined);
     }
@@ -133,13 +129,13 @@ export const ImportTemplateButton = ({
       );
       const created = await readApiData<{ id: string }>(
         response,
-        "Could not import the template",
+        t("Could not import the template"),
       );
       changeOpen(false);
       router.push(`/app/${workspaceSlug}/forms/${created.id}`);
       router.refresh();
     } catch (caught) {
-      fail(caught, "Could not import the template");
+      fail(caught, t("Could not import the template"));
     } finally {
       setPending(undefined);
     }
@@ -156,17 +152,19 @@ export const ImportTemplateButton = ({
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button disabled={disabled} variant="secondary">
-          <Upload className="size-4" /> Import
+          <Upload className="size-4" /> {t("Import")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>Import a form template</DialogTitle>
+      <DialogContent closeLabel={t("Close dialog")}>
+        <DialogTitle>{t("Import a form template")}</DialogTitle>
         <DialogDescription>
-          Creates a new unpublished draft in {workspaceName} from a Form Forge
-          template file. Existing forms are not changed.
+          {t(
+            "Creates a new unpublished draft in {workspace} from a Form Forge template file. Existing forms are not changed.",
+            { workspace: workspaceName },
+          )}
         </DialogDescription>
         <div className="mt-6 space-y-2">
-          <Label htmlFor="template-file">Template file</Label>
+          <Label htmlFor="template-file">{t("Template file")}</Label>
           <Input
             id="template-file"
             type="file"
@@ -177,12 +175,12 @@ export const ImportTemplateButton = ({
         </div>
         {pending === "preview" ? (
           <p role="status" className="mt-4 text-sm text-slate-600">
-            Checking the template…
+            {t("Checking the template…")}
           </p>
         ) : null}
         {preview ? (
           <section
-            aria-label="Template preview"
+            aria-label={t("Template preview")}
             className="mt-5 space-y-3 rounded-lg border border-slate-200 p-4 text-sm"
           >
             <div>
@@ -191,14 +189,16 @@ export const ImportTemplateButton = ({
                 <p className="mt-1 text-slate-600">{preview.description}</p>
               ) : null}
               <p className="mt-1 text-xs text-slate-500">
-                Template format {preview.formatVersion}, schema version{" "}
-                {preview.schemaVersion}
+                {t("Template format {format}, schema version {version}", {
+                  format: preview.formatVersion,
+                  version: preview.schemaVersion,
+                })}
               </p>
             </div>
             <p>
               {preview.fields.length === 1
-                ? "1 field"
-                : `${preview.fields.length} fields`}
+                ? t("1 field")
+                : t("{count} fields", { count: preview.fields.length })}
             </p>
             {preview.fields.length > 0 ? (
               <ol className="list-decimal space-y-1 pl-5">
@@ -206,14 +206,14 @@ export const ImportTemplateButton = ({
                   <li key={field.key}>
                     <span className="font-medium">{field.label}</span>{" "}
                     <span className="text-slate-600">
-                      · {fieldTypeLabels[field.type] ?? field.type}
-                      {field.required ? " · required" : ""}
+                      · {t(fieldTypeLabels[field.type])}
+                      {field.required ? ` · ${t("required")}` : ""}
                       {field.optionCount === null
                         ? ""
-                        : ` · ${field.optionCount} options`}
+                        : ` · ${t("{count} options", { count: field.optionCount })}`}
                       {field.visibleWhen === null
                         ? ""
-                        : ` · shown depending on ${field.visibleWhen}`}
+                        : ` · ${t("shown depending on {field}", { field: field.visibleWhen })}`}
                     </span>
                   </li>
                 ))}
@@ -221,14 +221,16 @@ export const ImportTemplateButton = ({
             ) : null}
             {preview.nameInUse ? (
               <p className="text-amber-800 dark:text-amber-300">
-                A form named “{preview.title}” already exists in this workspace.
-                The import creates a separate form with its own address.
+                {t(
+                  "A form named “{name}” already exists in this workspace. The import creates a separate form with its own address.",
+                  { name: preview.title },
+                )}
               </p>
             ) : null}
             <p className="text-slate-600">
-              The new draft is not published and starts with the default intake
-              settings for new forms. Responses, webhooks and members are not
-              part of a template.
+              {t(
+                "The new draft is not published and starts with the default intake settings for new forms. Responses, webhooks and members are not part of a template.",
+              )}
             </p>
           </section>
         ) : null}
@@ -246,13 +248,13 @@ export const ImportTemplateButton = ({
         )}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => changeOpen(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button
             disabled={!preview || pending !== undefined}
             onClick={() => void importTemplate()}
           >
-            {pending === "import" ? "Creating…" : "Create draft"}
+            {pending === "import" ? t("Creating…") : t("Create draft")}
           </Button>
         </div>
       </DialogContent>

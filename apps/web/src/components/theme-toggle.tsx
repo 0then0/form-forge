@@ -4,6 +4,7 @@ import { cn } from "@form-forge/ui";
 import { Laptop, Moon, Sun, type LucideIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { defaultThemeLabels, THEME_STORAGE_KEY } from "@/lib/theme";
 
 type Theme = "system" | "light" | "dark";
@@ -69,11 +70,12 @@ const subscribeTheme = (onStoreChange: () => void) => {
 
 export const ThemeToggle = ({
   className,
-  labels = defaultThemeLabels,
+  labels,
 }: {
   className?: string;
   labels?: typeof defaultThemeLabels;
 }) => {
+  const { t } = useUiTranslation();
   const theme = useSyncExternalStore(
     subscribeTheme,
     storedTheme,
@@ -89,7 +91,7 @@ export const ThemeToggle = ({
   return (
     // biome-ignore lint/a11y/useSemanticElements: This named group contains theme buttons, not form fields.
     <div
-      aria-label={labels.group}
+      aria-label={labels?.group ?? t(defaultThemeLabels.group)}
       className={cn(
         "inline-flex items-center rounded-lg border border-slate-200 bg-white p-1 shadow-sm",
         className,
@@ -98,10 +100,12 @@ export const ThemeToggle = ({
     >
       {themes.map((option) => {
         const selected = theme === option.value;
+        const label =
+          labels?.[option.value] ?? t(defaultThemeLabels[option.value]);
         return (
           <button
             key={option.value}
-            aria-label={labels[option.value]}
+            aria-label={label}
             aria-pressed={selected}
             className={cn(
               "inline-flex size-7 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:outline-none",
@@ -109,7 +113,7 @@ export const ThemeToggle = ({
                 ? "bg-slate-950 text-white"
                 : "text-slate-500 hover:bg-slate-100 hover:text-slate-950",
             )}
-            title={labels[option.value]}
+            title={label}
             type="button"
             onClick={() => selectTheme(option.value)}
           >

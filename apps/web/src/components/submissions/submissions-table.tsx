@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Alert,
   Badge,
@@ -61,6 +62,7 @@ export const SubmissionsTable = ({
   forms: Array<{ id: string; name: string }>;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const queryClient = useQueryClient();
   const [formId, setFormId] = useState("");
   const [status, setStatus] = useState("");
@@ -94,7 +96,7 @@ export const SubmissionsTable = ({
       const response = await fetch(`${submissionsPath}?${params}`, { signal });
       return readApiData<SubmissionPage>(
         response,
-        "Could not load submissions",
+        t("Could not load submissions"),
       );
     },
   });
@@ -119,7 +121,7 @@ export const SubmissionsTable = ({
         body: JSON.stringify(input),
       });
       if (response.status === 409) return "conflict";
-      await readApiData(response, "Could not mark responses as processed");
+      await readApiData(response, t("Could not mark responses as processed"));
       return "processed";
     },
     onSuccess: async () => {
@@ -161,13 +163,13 @@ export const SubmissionsTable = ({
               {cell.getValue()}
             </Link>
           ),
-          header: "Form",
+          header: t("Form"),
         }),
         ...(!hiddenColumns.includes("Version")
           ? [
               columnHelper.accessor("versionNumber", {
                 cell: (cell) => `v${cell.getValue()}`,
-                header: "Version",
+                header: t("Version"),
               }),
             ]
           : []),
@@ -181,11 +183,11 @@ export const SubmissionsTable = ({
                     .join(" · ");
                   return (
                     <span className="line-clamp-1 max-w-md text-slate-600">
-                      {preview || "No values"}
+                      {preview || t("No values")}
                     </span>
                   );
                 },
-                header: "Values",
+                header: t("Values"),
               }),
             ]
           : []),
@@ -199,9 +201,9 @@ export const SubmissionsTable = ({
         ...(!hiddenColumns.includes("Processing")
           ? [
               columnHelper.accessor("processingStatus", {
-                header: "Processing",
+                header: t("Processing"),
                 cell: (cell) =>
-                  cell.getValue() === "processed" ? "Processed" : "New",
+                  cell.getValue() === "processed" ? t("Processed") : t("New"),
               }),
             ]
           : []),
@@ -210,10 +212,10 @@ export const SubmissionsTable = ({
               columnHelper.accessor("deliveryStatus", {
                 cell: (cell) => (
                   <Badge tone={statusTone[cell.getValue()]}>
-                    {cell.getValue()}
+                    {t(cell.getValue())}
                   </Badge>
                 ),
-                header: "Delivery",
+                header: t("Delivery"),
               }),
             ]
           : []),
@@ -221,12 +223,12 @@ export const SubmissionsTable = ({
           ? [
               columnHelper.accessor("createdAt", {
                 cell: (cell) => <LocalDateTime value={cell.getValue()} />,
-                header: "Received",
+                header: t("Received"),
               }),
             ]
           : []),
       ]),
-    [workspaceSlug, hiddenColumns, valueColumns],
+    [workspaceSlug, hiddenColumns, valueColumns, t],
   );
   const table = useTable({
     features,
@@ -239,7 +241,7 @@ export const SubmissionsTable = ({
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Select
-          aria-label="Filter by delivery status"
+          aria-label={t("Filter by delivery status")}
           className="w-48"
           disabled={pending}
           value={status}
@@ -248,14 +250,14 @@ export const SubmissionsTable = ({
             setStatus(event.target.value);
           }}
         >
-          <option value="">All delivery statuses</option>
-          <option value="pending">Pending</option>
-          <option value="processing">Processing</option>
-          <option value="succeeded">Succeeded</option>
-          <option value="failed">Failed</option>
+          <option value="">{t("All delivery statuses")}</option>
+          <option value="pending">{t("Pending")}</option>
+          <option value="processing">{t("Processing")}</option>
+          <option value="succeeded">{t("Succeeded")}</option>
+          <option value="failed">{t("Failed")}</option>
         </Select>
         <Select
-          aria-label="Filter by form"
+          aria-label={t("Filter by form")}
           className="w-56"
           disabled={pending}
           value={formId}
@@ -264,7 +266,7 @@ export const SubmissionsTable = ({
             setFormId(event.target.value);
           }}
         >
-          <option value="">All forms</option>
+          <option value="">{t("All forms")}</option>
           {forms.map((form) => (
             <option key={form.id} value={form.id}>
               {form.name}
@@ -272,7 +274,7 @@ export const SubmissionsTable = ({
           ))}
         </Select>
         <Select
-          aria-label="Filter by processing status"
+          aria-label={t("Filter by processing status")}
           className="w-48"
           disabled={pending}
           value={processingStatus}
@@ -281,13 +283,13 @@ export const SubmissionsTable = ({
             setProcessingStatus(event.target.value);
           }}
         >
-          <option value="">All processing statuses</option>
-          <option value="new">New</option>
-          <option value="processed">Processed</option>
+          <option value="">{t("All processing statuses")}</option>
+          <option value="new">{t("New")}</option>
+          <option value="processed">{t("Processed")}</option>
         </Select>
         <Button asChild className="ml-auto" variant="secondary">
           <a href={exportHref}>
-            <Download className="size-4" /> Export CSV
+            <Download className="size-4" /> {t("Export CSV")}
           </a>
         </Button>
       </div>
@@ -301,7 +303,7 @@ export const SubmissionsTable = ({
         }}
       >
         <label className="text-sm">
-          From (UTC, inclusive)
+          {t("From (UTC, inclusive)")}
           <Input
             type="date"
             disabled={pending}
@@ -312,7 +314,7 @@ export const SubmissionsTable = ({
           />
         </label>
         <label className="text-sm">
-          Until (UTC, exclusive)
+          {t("Until (UTC, exclusive)")}
           <Input
             type="date"
             disabled={pending}
@@ -323,7 +325,7 @@ export const SubmissionsTable = ({
           />
         </label>
         <label className="text-sm">
-          Search answer words
+          {t("Search answer words")}
           <Input
             type="search"
             disabled={pending}
@@ -336,14 +338,15 @@ export const SubmissionsTable = ({
           />
         </label>
         <Button type="submit" variant="secondary" disabled={pending}>
-          Apply filters
+          {t("Apply filters")}
         </Button>
       </form>
       <details className="mb-4 text-sm">
-        <summary className="cursor-pointer">Displayed columns</summary>
+        <summary className="cursor-pointer">{t("Displayed columns")}</summary>
         <p className="my-2 text-slate-600">
-          Form always stays visible. Select up to 20 answer columns from loaded
-          rows. CSV includes all answer fields matching the filters.
+          {t(
+            "Form always stays visible. Select up to 20 answer columns from loaded rows. CSV includes all answer fields matching the filters.",
+          )}
         </p>
         <div className="flex flex-wrap gap-4">
           {["Version", "Values", "Processing", "Delivery", "Received"].map(
@@ -360,7 +363,7 @@ export const SubmissionsTable = ({
                     )
                   }
                 />
-                {column}
+                {t(column)}
               </label>
             ),
           )}
@@ -388,7 +391,7 @@ export const SubmissionsTable = ({
                     )
                   }
                 />
-                Answer: {key}
+                {t("Answer: {field}", { field: key })}
               </label>
             ))}
         </div>
@@ -410,17 +413,17 @@ export const SubmissionsTable = ({
             }}
           >
             {pending
-              ? "Marking as processed…"
-              : `Mark as processed (${selectedIds.length})`}
+              ? t("Marking as processed…")
+              : t("Mark as processed ({count})", { count: selectedIds.length })}
           </Button>
           {singleFormPage ? null : (
             <p className="text-sm text-slate-600">
-              Select responses from one form at a time.
+              {t("Select responses from one form at a time.")}
             </p>
           )}
         </div>
       ) : null}
-      {batchError ? <Alert className="mb-4">{batchError}</Alert> : null}
+      {batchError ? <Alert className="mb-4">{t(batchError)}</Alert> : null}
       {query.isPending ? (
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, index) => (
@@ -433,17 +436,17 @@ export const SubmissionsTable = ({
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900"
         >
-          {query.error.message}
+          {t(query.error.message)}
         </div>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="No submissions"
+          title={t("No submissions")}
           description={
             cursor
-              ? "There are no more submissions. Go to the previous page."
+              ? t("There are no more submissions. Go to the previous page.")
               : filterParams.size
-                ? "No submissions match the current filters."
-                : "Submissions from published hosted forms will appear here."
+                ? t("No submissions match the current filters.")
+                : t("Submissions from published hosted forms will appear here.")
           }
         />
       ) : (
@@ -473,10 +476,10 @@ export const SubmissionsTable = ({
                               )
                             }
                           />
-                          Select this page
+                          {t("Select this page")}
                         </label>
                       ) : (
-                        <span className="sr-only">Selection</span>
+                        <span className="sr-only">{t("Selection")}</span>
                       )}
                     </th>
                   ) : null}
@@ -499,7 +502,9 @@ export const SubmissionsTable = ({
                   {canEdit ? (
                     <td className="px-4 py-3">
                       <input
-                        aria-label={`Select response ${row.original.id}`}
+                        aria-label={t("Select response {id}", {
+                          id: row.original.id,
+                        })}
                         className="relative z-10"
                         type="checkbox"
                         checked={selectedIds.includes(row.original.id)}
@@ -540,7 +545,7 @@ export const SubmissionsTable = ({
             variant="secondary"
             onClick={() => changePage(pageCursors.slice(0, -1))}
           >
-            Previous page
+            {t("Previous page")}
           </Button>
           <Button
             type="button"
@@ -550,7 +555,7 @@ export const SubmissionsTable = ({
               if (nextCursor) changePage([...pageCursors, nextCursor]);
             }}
           >
-            Next page
+            {t("Next page")}
           </Button>
         </div>
       ) : null}

@@ -26,11 +26,25 @@ Database commands require `DATABASE_URL` in the shell. Biome formats and lints J
 
 `db:migrate` runs the existing Drizzle ORM migrator through `apps/web/scripts/migrate.mjs`, with explicit connection cleanup, bounded waits and redacted errors. It preserves the SQL files, journal hashes, timestamps and migration history used by Drizzle Kit. `db:generate` and `db:studio` still use Drizzle Kit. Neon installations can use the [manual GitHub Actions workflow](../deploy/NETLIFY.md#option-a-github-actions-recommended) instead of connecting from a local computer. It is separate from CI and never runs automatically on push.
 
+## Interface translations
+
+When changing built-in interface copy, update its English source string and the
+six catalogs in `apps/web/src/lib/i18n/messages`. Keep named placeholders such as
+`{count}` in each translation. The published form uses its own language for
+respondent messages, including renderer controls and validation. Form content
+comes from the saved schema.
+
 ## Continuous integration
 
 [GitHub Actions](../.github/workflows/ci.yml) runs on pull requests and pushes to `main`. It installs locked dependencies, applies migrations to an empty PostgreSQL database, checks formatting, types, lint, and unused code, and runs unit tests, PostgreSQL integration tests, deployment utility regressions, the browser lifecycle test, a production build, and a smoke test using `next start`.
 
-The workflow uses PostgreSQL 16 with separate application, integration, and e2e databases. Application keys are generated for each run; OAuth and Inngest values are test placeholders. No repository secrets or external accounts are required. Browser reports and available screenshots and traces are retained for seven days, including failed attempts that pass on retry. Cancelled runs skip diagnostic uploads.
+CI uses three matrices:
+
+- Node.js 22.22.2, 24.15.0 and 26.0.0 each install from the lockfile, run unit tests and build the application for production.
+- PostgreSQL 15, 16, 17, 18 and 19 each run fresh migrations and database integration tests under Node.js 26.
+- Node.js 24 with PostgreSQL 16 and Node.js 26 with PostgreSQL 18 each run the complete verification suite with separate application, integration and e2e databases.
+
+Application keys are generated for each run. OAuth and Inngest values are test placeholders. No repository secrets or external accounts are required. Browser reports and available screenshots and traces are retained for seven days, including failed attempts that pass on retry. Cancelled runs skip diagnostic uploads.
 
 ## PostgreSQL integration tests
 

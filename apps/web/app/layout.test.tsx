@@ -13,10 +13,11 @@ it("can mount the root layout on the client without inert script warnings", asyn
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const root = createRoot(frameDocument);
   try {
+    const layout = await RootLayout({ children: "Archived form" });
     await act(async () => {
       root.render(
         <HeadManagerContext.Provider value={{ appDir: true }}>
-          <RootLayout>Archived form</RootLayout>
+          {layout}
         </HeadManagerContext.Provider>,
       );
     });

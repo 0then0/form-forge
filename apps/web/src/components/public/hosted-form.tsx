@@ -22,7 +22,10 @@ import { webRendererComponents } from "@/components/renderer-adapter";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useEmbedBridge } from "./use-embed-bridge";
 import { ClientApiError, readApiData } from "@/lib/client-api";
-import { getPublicFormMessages } from "@/lib/public-form-messages";
+import {
+  formatIntakeOpening,
+  getPublicFormMessages,
+} from "@/lib/public-form-messages";
 import { useLocalDraft } from "./use-local-draft";
 import type { LocalSubmissionAttempt } from "./local-draft";
 
@@ -124,7 +127,9 @@ export const HostedForm = ({
       const details = error.submissionDetails;
       if (response.status === 409 && details?.closedIntake) {
         throw new FormSubmissionError(
-          details.closedIntake.customMessage ?? messages.closed,
+          details.closedIntake.opensAt
+            ? formatIntakeOpening(details.closedIntake.opensAt, language)
+            : (details.closedIntake.customMessage ?? messages.closed),
         );
       }
       if (error.code === "RATE_LIMITED")

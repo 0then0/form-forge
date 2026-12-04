@@ -3,6 +3,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { UiTranslationProvider } from "@/lib/i18n/client";
+import french from "@/lib/i18n/messages/fr.json";
 import { VersionHistory } from "./version-history";
 
 const schema = defaultFormSchema();
@@ -107,6 +109,41 @@ describe("VersionHistory", () => {
     expect(
       dialog.getByRole("region", { name: "Version 1 schema JSON" }),
     ).toBeVisible();
+  });
+
+  it("shows localized field types in the unchanged fields list", async () => {
+    const storedSchema = {
+      ...schema,
+      fields: [
+        {
+          id: "22222222-2222-4222-8222-222222222222",
+          key: "name",
+          label: "Nom",
+          required: false,
+          type: "shortText" as const,
+          width: "full" as const,
+        },
+      ],
+    };
+    render(
+      <UiTranslationProvider locale="fr" translations={french}>
+        <VersionHistory
+          canEdit
+          currentSchema={storedSchema}
+          draftRevision={version.publishedAt}
+          formId="form-id"
+          initialCursor={null}
+          onRestore={vi.fn()}
+          versions={[{ ...version, schema: storedSchema }]}
+          workspaceSlug="workspace"
+        />
+      </UiTranslationProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Examiner" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByText("Champs inchangés (1)"));
+    expect(dialog.getByText("Texte court", { exact: true })).toBeVisible();
   });
 
   it("does not duplicate an already loaded version", async () => {

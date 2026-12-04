@@ -2864,6 +2864,102 @@ integration("submission and delivery pipeline", () => {
     ).toEqual(seeded.schema);
   });
 
+  test("live scheduling admits existing published links and preserves accepted keys across policy changes", async () => {
+    const { user, workspace } = await seedWorkspace();
+    const formSchema = schema();
+    formSchema.settings.language = "fr";
+    const { form, version } = await seedForm({
+      formSchema,
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+    if (!version) throw new Error("Missing version");
+    const submit = (idempotencyKey: string) =>
+      receiveSubmission({
+        slug: form.slug,
+        idempotencyKey,
+        input: { versionId: version.id, values: { name: "Ada" } },
+      });
+    const { rows } = await db.execute<{ epochMs: string }>(sql`
+      select extract(epoch from clock_timestamp()) * 1000 as "epochMs"
+    `);
+    const clock = rows[0];
+    const [initial] = await db
+      .select()
+      .from(forms)
+      .where(eq(forms.id, form.id));
+    if (!clock || !initial) throw new Error("Missing intake fixture");
+    const now = Number(clock.epochMs);
+    const day = 86_400_000;
+    const times = {
+      past: new Date(now - day),
+      earlier: new Date(now - 2 * day),
+      future: new Date(now + day),
+    };
+
+    const legacy = await submit("before-schedule");
+    const policy = {
+      paused: false,
+      collectMetadata: false,
+      closesAt: null,
+      maxAccepted: null,
+      closedMessage: "",
+    };
+    const scheduled = await updateFormPolicy(workspace.slug, form.id, {
+      expectedRevision: initial.policyUpdatedAt.toISOString(),
+      policy: { ...policy, opensAt: times.future.toISOString() },
+    });
+    if (!scheduled) throw new Error("Missing updated intake policy");
+    const legacyUpdate = await updateFormPolicy(workspace.slug, form.id, {
+      expectedRevision: scheduled.policyUpdatedAt.toISOString(),
+      policy,
+    });
+    if (!legacyUpdate) throw new Error("Missing updated intake policy");
+    expect(legacyUpdate.opensAt).toEqual(times.future);
+    await expect(
+      updateFormPolicy(workspace.slug, form.id, {
+        expectedRevision: legacyUpdate.policyUpdatedAt.toISOString(),
+        policy: { ...policy, closesAt: times.future.toISOString() },
+      }),
+    ).rejects.toMatchObject({ status: 422 });
+    expect((await getPublishedForm(form.slug)).intake).toMatchObject({
+      closed: true,
+      opensAt: times.future.toISOString(),
+      message: expect.stringMatching(/^Vous pourrez répondre.* UTC\.$/),
+    });
+    await expect(submit("scheduled")).rejects.toMatchObject({
+      status: 409,
+      submissionDetails: {
+        closedIntake: { opensAt: times.future.toISOString() },
+      },
+    });
+    await expect(submit("before-schedule")).resolves.toEqual({
+      id: legacy.id,
+      duplicate: true,
+    });
+    expect(await db.select().from(outboxEvents)).toHaveLength(1);
+
+    await db
+      .update(forms)
+      .set({ opensAt: times.earlier, closesAt: times.future })
+      .where(eq(forms.id, form.id));
+    expect((await getPublishedForm(form.slug)).intake.closed).toBe(false);
+    const opened = await submit("scheduled");
+    expect(opened.duplicate).toBe(false);
+    expect((await getPublishedForm(form.slug)).version.id).toBe(version.id);
+
+    await db
+      .update(forms)
+      .set({ closesAt: times.past })
+      .where(eq(forms.id, form.id));
+    await expect(submit("after-close")).rejects.toMatchObject({ status: 409 });
+    await expect(submit("scheduled")).resolves.toEqual({
+      id: opened.id,
+      duplicate: true,
+    });
+    expect(await db.select().from(outboxEvents)).toHaveLength(2);
+  });
+
   test("deletion atomically removes associated data, retains endpoints, quotas and minimal expiring tombstones", async () => {
     const { user, workspace } = await seedWorkspace();
     const seeded = await seedForm({

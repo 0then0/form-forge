@@ -20,9 +20,10 @@ export const submissionErrorDetailsSchema = z.object({
   closedIntake: z
     .object({
       customMessage: z.string().nullable(),
+      opensAt: z.iso.datetime().optional(),
     })
     .describe(
-      "Present when the form is closed. Null uses the default message in the submission's version language.",
+      "Present when intake is closed. opensAt is the scheduled opening time, when applicable. Without a custom message, use the submitted version's language.",
     )
     .optional(),
 });

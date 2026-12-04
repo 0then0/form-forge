@@ -1,5 +1,8 @@
 "use client";
 
+import { fieldTypeLabels } from "@/lib/i18n/labels";
+import type { Translate } from "@/lib/i18n/locale";
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   FIELD_TYPES,
   type FieldType,
@@ -28,11 +31,15 @@ import {
 import { FieldValidation } from "./field-validation";
 import { VisibilityRules } from "./visibility-rules";
 
-const makeField = (type: FieldType, existing?: FormField): FormField => {
+const makeField = (
+  t: Translate,
+  type: FieldType,
+  existing?: FormField,
+): FormField => {
   const base = {
     id: existing?.id ?? crypto.randomUUID(),
     key: existing?.key ?? `field_${crypto.randomUUID().slice(0, 6)}`,
-    label: existing?.label ?? "New field",
+    label: existing?.label ?? t("New field"),
     required: existing?.required ?? false,
     width: existing?.width ?? ("full" as const),
     ...(existing?.description === undefined
@@ -51,7 +58,9 @@ const makeField = (type: FieldType, existing?: FormField): FormField => {
       return {
         ...base,
         type,
-        options: [{ label: "Option 1", value: "option_1" }],
+        options: [
+          { label: t("Option {number}", { number: 1 }), value: "option_1" },
+        ],
       };
     case "checkbox":
     case "date":
@@ -75,6 +84,7 @@ export const FieldsEditor = ({
   canEdit: boolean;
   form: UseFormReturn<FormSchemaV1>;
 }) => {
+  const { t } = useUiTranslation();
   const { control, register, unregister } = form;
   const { insert, fields, move, remove, update } = useFieldArray({
     control,
@@ -87,24 +97,24 @@ export const FieldsEditor = ({
     <>
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="font-semibold">Fields</h2>
+          <h2 className="font-semibold">{t("Fields")}</h2>
           <p className="text-sm text-slate-600">
-            Order fields with explicit controls.
+            {t("Order fields with explicit controls.")}
           </p>
         </div>
         <Button
           disabled={!canEdit}
           size="sm"
           variant="secondary"
-          onClick={() => insert(0, makeField("shortText"))}
+          onClick={() => insert(0, makeField(t, "shortText"))}
         >
-          <Plus className="size-4" /> Add field
+          <Plus className="size-4" /> {t("Add field")}
         </Button>
       </div>
 
       {fields.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-          Add the first field to make this draft publishable.
+          {t("Add the first field to make this draft publishable.")}
         </div>
       ) : null}
 
@@ -121,7 +131,7 @@ export const FieldsEditor = ({
                   </span>
                   <div className="ml-auto flex gap-1">
                     <Button
-                      aria-label="Move field up"
+                      aria-label={t("Move field up")}
                       disabled={!canEdit || index === 0}
                       size="icon"
                       variant="ghost"
@@ -130,7 +140,7 @@ export const FieldsEditor = ({
                       <ArrowUp className="size-4" />
                     </Button>
                     <Button
-                      aria-label="Move field down"
+                      aria-label={t("Move field down")}
                       disabled={!canEdit || index === fields.length - 1}
                       size="icon"
                       variant="ghost"
@@ -139,7 +149,7 @@ export const FieldsEditor = ({
                       <ArrowDown className="size-4" />
                     </Button>
                     <Button
-                      aria-label="Remove field"
+                      aria-label={t("Remove field")}
                       disabled={!canEdit}
                       size="icon"
                       variant="ghost"
@@ -151,7 +161,7 @@ export const FieldsEditor = ({
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor={`field-${index}-type`}>Type</Label>
+                    <Label htmlFor={`field-${index}-type`}>{t("Type")}</Label>
                     <Select
                       id={`field-${index}-type`}
                       disabled={!canEdit}
@@ -160,19 +170,23 @@ export const FieldsEditor = ({
                         unregister(path(`fields.${index}.placeholder`));
                         update(
                           index,
-                          makeField(event.target.value as FieldType, current),
+                          makeField(
+                            t,
+                            event.target.value as FieldType,
+                            current,
+                          ),
                         );
                       }}
                     >
                       {FIELD_TYPES.map((type) => (
                         <option key={type} value={type}>
-                          {type}
+                          {t(fieldTypeLabels[type])}
                         </option>
                       ))}
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor={`field-${index}-label`}>Label</Label>
+                    <Label htmlFor={`field-${index}-label`}>{t("Label")}</Label>
                     <Input
                       id={`field-${index}-label`}
                       disabled={!canEdit}
@@ -180,7 +194,7 @@ export const FieldsEditor = ({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor={`field-${index}-key`}>Key</Label>
+                    <Label htmlFor={`field-${index}-key`}>{t("Key")}</Label>
                     <Input
                       id={`field-${index}-key`}
                       disabled={!canEdit}
@@ -189,7 +203,7 @@ export const FieldsEditor = ({
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor={`field-${index}-webhook`}>
-                      Webhook key
+                      {t("Webhook key")}
                     </Label>
                     <Input
                       id={`field-${index}-webhook`}
@@ -200,7 +214,7 @@ export const FieldsEditor = ({
                   </div>
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor={`field-${index}-description`}>
-                      Help text
+                      {t("Help text")}
                     </Label>
                     <Input
                       id={`field-${index}-description`}
@@ -211,7 +225,7 @@ export const FieldsEditor = ({
                   {"placeholder" in current ? (
                     <div className="space-y-2 sm:col-span-2">
                       <Label htmlFor={`field-${index}-placeholder`}>
-                        Placeholder
+                        {t("Placeholder")}
                       </Label>
                       <Input
                         id={`field-${index}-placeholder`}
@@ -226,14 +240,14 @@ export const FieldsEditor = ({
                       disabled={!canEdit}
                     >
                       <legend className="text-sm font-medium">
-                        Agreement link (optional)
+                        {t("Agreement link (optional)")}
                       </legend>
                       {current.link ? (
                         <>
                           <div className="grid gap-3 sm:grid-cols-2">
                             <div className="space-y-2">
                               <Label htmlFor={`field-${index}-link-label`}>
-                                Link text
+                                {t("Link text")}
                               </Label>
                               <Input
                                 id={`field-${index}-link-label`}
@@ -245,7 +259,7 @@ export const FieldsEditor = ({
                             </div>
                             <div className="space-y-2">
                               <Label htmlFor={`field-${index}-link-url`}>
-                                Link URL
+                                {t("Link URL")}
                               </Label>
                               <Input
                                 id={`field-${index}-link-url`}
@@ -269,7 +283,7 @@ export const FieldsEditor = ({
                               );
                             }}
                           >
-                            Remove link
+                            {t("Remove link")}
                           </Button>
                         </>
                       ) : (
@@ -280,12 +294,12 @@ export const FieldsEditor = ({
                           onClick={() =>
                             form.setValue(
                               path(`fields.${index}.link`),
-                              { label: "Terms of service", url: "" },
+                              { label: t("Terms of service"), url: "" },
                               { shouldDirty: true },
                             )
                           }
                         >
-                          <Plus className="size-4" /> Add link
+                          <Plus className="size-4" /> {t("Add link")}
                         </Button>
                       )}
                     </fieldset>
@@ -302,14 +316,14 @@ export const FieldsEditor = ({
                     />
                   ) : null}
                   <div className="space-y-2">
-                    <Label htmlFor={`field-${index}-width`}>Width</Label>
+                    <Label htmlFor={`field-${index}-width`}>{t("Width")}</Label>
                     <Select
                       id={`field-${index}-width`}
                       disabled={!canEdit}
                       {...register(path(`fields.${index}.width`))}
                     >
-                      <option value="full">Full</option>
-                      <option value="half">Half</option>
+                      <option value="full">{t("Full")}</option>
+                      <option value="half">{t("Half")}</option>
                     </Select>
                   </div>
                   <label className="flex items-center gap-2 self-end py-2 text-sm font-medium">
@@ -318,7 +332,7 @@ export const FieldsEditor = ({
                       disabled={!canEdit}
                       {...register(path(`fields.${index}.required`))}
                     />
-                    Required
+                    {t("Required")}
                   </label>
                   <FieldValidation
                     canEdit={canEdit}
@@ -341,10 +355,12 @@ export const FieldsEditor = ({
                 disabled={!canEdit}
                 size="sm"
                 variant="secondary"
-                aria-label={`Add field after field ${index + 1}`}
-                onClick={() => insert(index + 1, makeField("shortText"))}
+                aria-label={t("Add field after field {number}", {
+                  number: index + 1,
+                })}
+                onClick={() => insert(index + 1, makeField(t, "shortText"))}
               >
-                <Plus className="size-4" /> Add field
+                <Plus className="size-4" /> {t("Add field")}
               </Button>
             </div>
           </Fragment>

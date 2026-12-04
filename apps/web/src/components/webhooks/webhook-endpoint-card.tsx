@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Alert,
   Badge,
@@ -27,6 +28,7 @@ export const WebhookEndpointCard = ({
   formId: string;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [name, setName] = useState(endpoint.name);
   const [url, setUrl] = useState(endpoint.url);
@@ -45,13 +47,15 @@ export const WebhookEndpointCard = ({
       });
       const updated = await readApiData<{ secret?: string }>(
         response,
-        "Webhook update failed",
+        t("Webhook update failed"),
       );
       if (updated.secret) setSecret(updated.secret);
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Webhook update failed",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Webhook update failed"),
       );
     } finally {
       setPending(false);
@@ -64,11 +68,11 @@ export const WebhookEndpointCard = ({
         <div className="flex items-center justify-between gap-3">
           <p className="font-medium">{endpoint.name}</p>
           <Badge tone={endpoint.enabled ? "success" : "neutral"}>
-            {endpoint.enabled ? "enabled" : "disabled"}
+            {t(endpoint.enabled ? "enabled" : "disabled")}
           </Badge>
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`endpoint-name-${endpoint.id}`}>Name</Label>
+          <Label htmlFor={`endpoint-name-${endpoint.id}`}>{t("Name")}</Label>
           <Input
             id={`endpoint-name-${endpoint.id}`}
             disabled={!canManage || pending}
@@ -77,7 +81,9 @@ export const WebhookEndpointCard = ({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`endpoint-url-${endpoint.id}`}>HTTPS URL</Label>
+          <Label htmlFor={`endpoint-url-${endpoint.id}`}>
+            {t("HTTPS URL")}
+          </Label>
           <Input
             id={`endpoint-url-${endpoint.id}`}
             disabled={!canManage || pending}
@@ -89,7 +95,7 @@ export const WebhookEndpointCard = ({
         {error ? <Alert>{error}</Alert> : null}
         {secret ? (
           <Alert tone="success">
-            <p className="font-medium">Copy the new secret now</p>
+            <p className="font-medium">{t("Copy the new secret now")}</p>
             <p className="mt-1 font-mono text-xs break-all">{secret}</p>
           </Alert>
         ) : null}
@@ -106,7 +112,7 @@ export const WebhookEndpointCard = ({
                 })
               }
             >
-              Save
+              {t("Save")}
             </Button>
             <Button
               disabled={pending}
@@ -119,7 +125,7 @@ export const WebhookEndpointCard = ({
                 })
               }
             >
-              {endpoint.enabled ? "Disable" : "Enable"}
+              {endpoint.enabled ? t("Disable") : t("Enable")}
             </Button>
             <Button
               disabled={pending}
@@ -127,11 +133,13 @@ export const WebhookEndpointCard = ({
               variant="secondary"
               onClick={() =>
                 window.confirm(
-                  "Rotate this signing secret? The old secret will stop working immediately.",
+                  t(
+                    "Rotate this signing secret? The old secret will stop working immediately.",
+                  ),
                 ) && void request(`${base}/rotate-secret`, { method: "POST" })
               }
             >
-              Rotate secret
+              {t("Rotate secret")}
             </Button>
             <Button
               disabled={pending}
@@ -139,11 +147,13 @@ export const WebhookEndpointCard = ({
               variant="danger"
               onClick={() =>
                 window.confirm(
-                  "Archive this endpoint? New submissions will no longer be sent to it.",
+                  t(
+                    "Archive this endpoint? New submissions will no longer be sent to it.",
+                  ),
                 ) && void request(base, { method: "DELETE" })
               }
             >
-              Archive
+              {t("Archive")}
             </Button>
           </div>
         ) : null}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Button } from "@form-forge/ui";
 import { signIn } from "next-auth/react";
 import { useState } from "react";
@@ -18,13 +19,17 @@ export const SignInButton = ({
   linkedProviders?: string[];
   linking?: boolean;
 }) => {
+  const { t } = useUiTranslation();
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
   const start = async (provider: SignInProvider) => {
     if (
       linking &&
       !window.confirm(
-        `Link ${providerLabels[provider]} to your current Form Forge account? Only continue with an account you own.`,
+        t(
+          "Link {provider} to your current Form Forge account? Only continue with an account you own.",
+          { provider: providerLabels[provider] },
+        ),
       )
     )
       return;
@@ -35,7 +40,7 @@ export const SignInButton = ({
         callbackUrl: linking ? `/account?linked=${provider}` : "/app",
       });
     } catch {
-      setError("Sign-in could not be started. Please try again.");
+      setError(t("Sign-in could not be started. Please try again."));
     } finally {
       setPending(undefined);
     }
@@ -56,16 +61,18 @@ export const SignInButton = ({
             <ProviderIcon provider={provider} />
             <span className="flex-1 text-left">
               {linking
-                ? `Link ${providerLabels[provider]}`
-                : `Continue with ${providerLabels[provider]}`}
+                ? t("Link {provider}", { provider: providerLabels[provider] })
+                : t("Continue with {provider}", {
+                    provider: providerLabels[provider],
+                  })}
             </span>
             <span className="text-xs font-normal text-slate-500">
               {pending === provider
-                ? "Connecting…"
+                ? t("Connecting…")
                 : linked
-                  ? "Linked"
+                  ? t("Linked")
                   : !enabled
-                    ? "Unavailable"
+                    ? t("Unavailable")
                     : ""}
             </span>
           </Button>

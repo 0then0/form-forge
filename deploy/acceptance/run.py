@@ -543,7 +543,18 @@ commit;""")
         migrations = sql(
             "select id,hash,created_at from drizzle.__drizzle_migrations order by id"
         )
-        assert len(migrations) == 6
+        migration_dir = installation / "apps/web/drizzle"
+        journal = json.loads((migration_dir / "meta/_journal.json").read_text())
+        expected_migrations = [
+            (
+                hashlib.sha256((migration_dir / f"{entry['tag']}.sql").read_bytes()).hexdigest(),
+                entry["when"],
+            )
+            for entry in journal["entries"]
+        ]
+        assert [(row["hash"], row["created_at"]) for row in migrations] == (
+            expected_migrations
+        ), "Applied migrations do not match the release journal"
         dc("run", "--rm", "migrate")
         assert (
             sql(
@@ -705,23 +716,26 @@ commit;""")
         ]
         assert completed_cron_runs
         report["completedRecoveryCronRuns"] = completed_cron_runs
+        configured_services = json.loads(
+            dc("--profile", "fixture", "config", "--format", "json")
+        )["services"]
         report["versions"] = {
             service: run(
                 [
                     "docker",
                     "image",
                     "inspect",
-                    image,
+                    configured_services[container]["image"],
                     "--format",
                     "{{json .RepoDigests}}",
                 ]
             )
-            for service, image in {
-                "node": "node:24.22.0-bookworm-slim",
-                "postgres": "postgres:16.14-bookworm",
-                "redis": "redis:7.4.8-bookworm",
-                "inngest": "inngest/inngest:v1.46.0",
-                "nginx": "nginx:1.30.5-trixie",
+            for service, container in {
+                "node": "receiver",
+                "postgres": "postgres",
+                "redis": "redis",
+                "inngest": "inngest",
+                "nginx": "ingress",
             }.items()
         }
 

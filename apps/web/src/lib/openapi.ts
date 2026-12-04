@@ -230,9 +230,10 @@ export const openApiDocument = {
             },
             intake: {
               type: "object",
-              required: ["closed", "closesAt", "message"],
+              required: ["closed", "opensAt", "closesAt", "message"],
               properties: {
                 closed: { type: "boolean" },
+                opensAt: { type: ["string", "null"], format: "date-time" },
                 closesAt: { type: ["string", "null"], format: "date-time" },
                 message: { type: "string" },
               },

@@ -24,7 +24,11 @@ import {
 } from "@/db/schema";
 import { AppError, notFoundError } from "@/lib/errors";
 import { requireUuidParam } from "@/lib/route-params";
-import { formPolicyMutationSchema } from "@/lib/form-policy";
+import {
+  formPolicyMutationSchema,
+  invalidIntakeWindow,
+  isValidIntakeWindow,
+} from "@/lib/form-policy";
 import { slugify } from "@/lib/slug";
 
 const hashSchema = (schema: FormSchemaV1): string =>
@@ -643,10 +647,20 @@ export const updateFormPolicy = async (
         "These settings changed in another session. Reload before saving.",
         409,
       );
+    const opensAt =
+      policy.opensAt === undefined
+        ? (form.opensAt?.toISOString() ?? null)
+        : policy.opensAt;
+    if (!isValidIntakeWindow({ opensAt, closesAt: policy.closesAt })) {
+      throw new AppError("VALIDATION_ERROR", invalidIntakeWindow, 422, {
+        "policy.opensAt": [invalidIntakeWindow],
+      });
+    }
     const [updated] = await tx
       .update(forms)
       .set({
         ...policy,
+        opensAt: opensAt ? new Date(opensAt) : null,
         closesAt: policy.closesAt ? new Date(policy.closesAt) : null,
         policyUpdatedAt: nextDraftRevision(form.policyUpdatedAt),
       })
@@ -661,6 +675,7 @@ export const updateFormPolicy = async (
       metadata: {
         collectMetadata: policy.collectMetadata,
         paused: policy.paused,
+        opensAt: updated?.opensAt?.toISOString() ?? null,
         closesAt: policy.closesAt,
         maxAccepted: policy.maxAccepted,
       },

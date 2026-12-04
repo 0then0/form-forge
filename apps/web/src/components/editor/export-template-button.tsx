@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Button,
   Dialog,
@@ -45,6 +46,7 @@ export const ExportTemplateButton = ({
   saving: boolean;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -63,7 +65,7 @@ export const ExportTemplateButton = ({
         { cache: "no-store" },
       );
       if (!response.ok) {
-        await readApiData<never>(response, "Could not export the template");
+        await readApiData<never>(response, t("Could not export the template"));
       }
       const fileName =
         /filename="([^"]+)"/.exec(
@@ -74,8 +76,8 @@ export const ExportTemplateButton = ({
     } catch (caught) {
       setError(
         caught instanceof Error
-          ? caught.message
-          : "Could not export the template",
+          ? t(caught.message)
+          : t("Could not export the template"),
       );
     } finally {
       setPending(false);
@@ -86,26 +88,27 @@ export const ExportTemplateButton = ({
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button disabled={disabled} variant="secondary">
-          <Download className="size-4" /> Export
+          <Download className="size-4" /> {t("Export")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>Export the saved draft</DialogTitle>
+      <DialogContent closeLabel={t("Close dialog")}>
+        <DialogTitle>{t("Export the saved draft")}</DialogTitle>
         {dirty ? (
           <DialogDescription>
-            This editor has unsaved changes. The template contains only the
-            saved draft, so save your changes before exporting.
+            {t(
+              "This editor has unsaved changes. The template contains only the saved draft, so save your changes before exporting.",
+            )}
           </DialogDescription>
         ) : (
           <DialogDescription>
-            Downloads the current saved draft as a versioned JSON template. The
-            published version, responses, intake settings, webhooks and members
-            are not included.
+            {t(
+              "Downloads the current saved draft as a versioned JSON template. The published version, responses, intake settings, webhooks and members are not included.",
+            )}
           </DialogDescription>
         )}
         {dirty && !canSave && !saving ? (
           <p className="mt-4 text-sm text-slate-600">
-            Fix the highlighted problems in the editor before saving.
+            {t("Fix the highlighted problems in the editor before saving.")}
           </p>
         ) : null}
         {error === undefined ? null : (
@@ -115,16 +118,16 @@ export const ExportTemplateButton = ({
         )}
         <div className="mt-6 flex justify-end gap-2">
           <Button variant="secondary" onClick={() => changeOpen(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           {dirty ? (
             <Button disabled={!canSave || saving} onClick={onSave}>
-              {saving ? "Saving…" : "Save draft"}
+              {saving ? t("Saving…") : t("Save draft")}
             </Button>
           ) : (
             <Button disabled={pending} onClick={() => void download()}>
               <Download className="size-4" />
-              {pending ? "Preparing…" : "Download saved draft"}
+              {pending ? t("Preparing…") : t("Download saved draft")}
             </Button>
           )}
         </div>

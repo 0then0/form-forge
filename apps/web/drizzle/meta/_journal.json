@@ -57,6 +57,13 @@
       "when": 1795436797761,
       "tag": "0007_default_closed_message",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796359138464,
+      "tag": "0008_scheduled_intake",
+      "breakpoints": true
     }
   ]
 }

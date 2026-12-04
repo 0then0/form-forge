@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { useSyncExternalStore } from "react";
 
 import { formatLocalDateTime, formatUtcDateTime } from "@/lib/date-time";
@@ -13,12 +14,13 @@ export const LocalDateTime = ({
   className?: string;
   value: Date | string;
 }) => {
+  const { locale, t } = useUiTranslation();
   const date = new Date(value);
   const valid = !Number.isNaN(date.getTime());
   const formatted = useSyncExternalStore(
     subscribe,
-    () => (valid ? formatLocalDateTime(value) : "Date unavailable"),
-    () => (valid ? formatUtcDateTime(date) : "Date unavailable"),
+    () => (valid ? formatLocalDateTime(value, locale) : t("Date unavailable")),
+    () => (valid ? formatUtcDateTime(date) : t("Date unavailable")),
   );
 
   return (

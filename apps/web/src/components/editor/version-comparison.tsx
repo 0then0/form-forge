@@ -1,3 +1,6 @@
+"use client";
+
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   DEFAULT_FORM_LANGUAGE,
   type FormField,
@@ -6,21 +9,26 @@ import {
 import { Badge } from "@form-forge/ui";
 
 import type { compareSchemas } from "./schema-comparison";
-import { formLanguageLabels } from "./form-settings";
+import { fieldTypeLabels } from "@/lib/i18n/labels";
+import { languageNames, type Translate } from "@/lib/i18n/locale";
 
 type Comparison = ReturnType<typeof compareSchemas>;
 type Property = { label: string; value: string };
 
-const fieldProperties = (field: FormField | undefined): Property[] => {
+const fieldProperties = (
+  t: Translate,
+  field: FormField | undefined,
+): Property[] => {
   if (!field) return [];
   return [
     { label: "Label", value: field.label },
     { label: "Key", value: field.key },
-    { label: "Type", value: field.type },
-    { label: "Required", value: field.required ? "Yes" : "No" },
+    { label: "Type", value: t(fieldTypeLabels[field.type]) },
+    { label: "Required", value: t(field.required ? "Yes" : "No") },
     {
       label: "Allow prefilling from a link",
-      value: field.type === "select" ? (field.allowPrefill ? "Yes" : "No") : "",
+      value:
+        field.type === "select" ? t(field.allowPrefill ? "Yes" : "No") : "",
     },
     {
       label: "Link text",
@@ -30,7 +38,7 @@ const fieldProperties = (field: FormField | undefined): Property[] => {
       label: "Link URL",
       value: field.type === "checkbox" ? (field.link?.url ?? "") : "",
     },
-    { label: "Width", value: field.width === "half" ? "Half" : "Full" },
+    { label: "Width", value: t(field.width === "half" ? "Half" : "Full") },
     { label: "Help text", value: field.description ?? "" },
     {
       label: "Placeholder",
@@ -38,7 +46,7 @@ const fieldProperties = (field: FormField | undefined): Property[] => {
     },
     {
       label: "Webhook key",
-      value: field.webhookKey || `Default (${field.key})`,
+      value: field.webhookKey || t("Default ({value})", { value: field.key }),
     },
     {
       label: "Options",
@@ -57,7 +65,7 @@ const fieldProperties = (field: FormField | undefined): Property[] => {
               .filter(([, value]) => value !== undefined)
               .map(
                 ([key, value]) =>
-                  `${({ min: "Minimum", max: "Maximum", minLength: "Minimum length", maxLength: "Maximum length", pattern: "Pattern" } as Record<string, string>)[key] ?? key}: ${value}`,
+                  `${t(({ min: "Minimum", max: "Maximum", minLength: "Minimum length", maxLength: "Maximum length", pattern: "Pattern" } as Record<string, string>)[key] ?? key)}: ${value}`,
               )
               .join("\n")
           : "",
@@ -65,8 +73,8 @@ const fieldProperties = (field: FormField | undefined): Property[] => {
     {
       label: "Visibility",
       value: field.visibility
-        ? `${field.visibility.fieldKey} ${{ equals: "equals", notEquals: "does not equal", contains: "contains", isEmpty: "is empty" }[field.visibility.operator]}${field.visibility.value === undefined ? "" : ` ${field.visibility.value}`}`
-        : "Always visible",
+        ? `${field.visibility.fieldKey} ${t({ equals: "equals", notEquals: "does not equal", contains: "contains", isEmpty: "is empty" }[field.visibility.operator])}${field.visibility.value === undefined ? "" : ` ${field.visibility.value}`}`
+        : t("Always visible"),
     },
   ];
 };
@@ -76,8 +84,7 @@ const formProperties = (schema: FormSchemaV1): Property[] => [
   { label: "Description", value: schema.description ?? "" },
   {
     label: "Form language",
-    value:
-      formLanguageLabels[schema.settings.language ?? DEFAULT_FORM_LANGUAGE],
+    value: languageNames[schema.settings.language ?? DEFAULT_FORM_LANGUAGE],
   },
   { label: "Submit button", value: schema.settings.submitLabel },
   { label: "Success title", value: schema.settings.successTitle },
@@ -95,6 +102,7 @@ const PropertyChanges = ({
   showAll?: boolean;
   versionNumber: number;
 }) => {
+  const { t } = useUiTranslation();
   const labels = [...new Set([...before, ...after].map(({ label }) => label))];
   const rows = labels
     .map((label) => ({
@@ -111,21 +119,23 @@ const PropertyChanges = ({
       {rows.map((row) => (
         <div key={row.label} className="py-3 first:pt-0 last:pb-0">
           <dt className="mb-2 text-xs font-semibold text-slate-600">
-            {row.label}
+            {t(row.label)}
           </dt>
           <dd className="grid min-w-0 gap-2 sm:grid-cols-2">
             <div className="min-w-0 rounded-md bg-slate-100 p-3">
               <p className="mb-1 text-xs text-slate-500">
-                Version {versionNumber}
+                {t("Version {number}", { number: versionNumber })}
               </p>
               <p className="text-sm whitespace-pre-wrap text-slate-900 wrap-anywhere">
-                {row.before || "Not set"}
+                {row.before || t("Not set")}
               </p>
             </div>
             <div className="min-w-0 rounded-md bg-blue-50 p-3 dark:bg-blue-950">
-              <p className="mb-1 text-xs text-slate-500">Current draft</p>
+              <p className="mb-1 text-xs text-slate-500">
+                {t("Current draft")}
+              </p>
               <p className="text-sm whitespace-pre-wrap text-slate-900 wrap-anywhere">
-                {row.after || "Not set"}
+                {row.after || t("Not set")}
               </p>
             </div>
           </dd>
@@ -142,6 +152,7 @@ export const VersionComparison = ({
   comparison: Comparison;
   versionNumber: number;
 }) => {
+  const { t } = useUiTranslation();
   const {
     version,
     draft,
@@ -171,12 +182,12 @@ export const VersionComparison = ({
       !orderChanged &&
       !formSettingsChanged ? (
         <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-          This version matches the current draft.
+          {t("This version matches the current draft.")}
         </p>
       ) : null}
       {formSettingsChanged ? (
         <section className="rounded-lg border border-slate-200 p-4">
-          <h3 className="mb-4 font-semibold">Form settings</h3>
+          <h3 className="mb-4 font-semibold">{t("Form settings")}</h3>
           <PropertyChanges
             before={formProperties(version)}
             after={formProperties(draft)}
@@ -186,11 +197,11 @@ export const VersionComparison = ({
       ) : null}
       {orderChanged ? (
         <section className="rounded-lg border border-slate-200 p-4">
-          <h3 className="mb-4 font-semibold">Field order</h3>
+          <h3 className="mb-4 font-semibold">{t("Field order")}</h3>
           <PropertyChanges
             before={[
               {
-                label: "Order",
+                label: t("Order"),
                 value: version.fields
                   .map((field, index) => `${index + 1}. ${field.label}`)
                   .join("\n"),
@@ -198,7 +209,7 @@ export const VersionComparison = ({
             ]}
             after={[
               {
-                label: "Order",
+                label: t("Order"),
                 value: draft.fields
                   .map((field, index) => `${index + 1}. ${field.label}`)
                   .join("\n"),
@@ -211,7 +222,11 @@ export const VersionComparison = ({
       {changedFields.map((field) => {
         const before = previousFields.get(field.id);
         const after = currentFields.get(field.id);
-        const status = !before ? "Added" : !after ? "Removed" : "Changed";
+        const status = !before
+          ? t("Added")
+          : !after
+            ? t("Removed")
+            : t("Changed");
         return (
           <section
             key={field.id}
@@ -223,9 +238,9 @@ export const VersionComparison = ({
               </h3>
               <Badge
                 tone={
-                  status === "Added"
+                  status === t("Added")
                     ? "success"
-                    : status === "Removed"
+                    : status === t("Removed")
                       ? "danger"
                       : "info"
                 }
@@ -234,8 +249,8 @@ export const VersionComparison = ({
               </Badge>
             </div>
             <PropertyChanges
-              before={fieldProperties(before)}
-              after={fieldProperties(after)}
+              before={fieldProperties(t, before)}
+              after={fieldProperties(t, after)}
               showAll={!before || !after}
               versionNumber={versionNumber}
             />
@@ -245,7 +260,7 @@ export const VersionComparison = ({
       {unchanged.length > 0 ? (
         <details className="rounded-lg border border-slate-200 p-4">
           <summary className="cursor-pointer text-sm font-medium">
-            Unchanged fields ({unchanged.length})
+            {t("Unchanged fields ({count})", { count: unchanged.length })}
           </summary>
           <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-700">
             {unchanged.map((field) => (
@@ -255,8 +270,8 @@ export const VersionComparison = ({
               >
                 <span className="wrap-anywhere">{field.label}</span>
                 <span className="text-xs text-slate-500">
-                  {field.type}
-                  {field.required ? " · Required" : ""}
+                  {t(fieldTypeLabels[field.type])}
+                  {field.required ? ` · ${t("Required")}` : ""}
                 </span>
               </li>
             ))}
@@ -265,16 +280,19 @@ export const VersionComparison = ({
       ) : null}
       <details className="rounded-lg border border-slate-200 p-4">
         <summary className="cursor-pointer text-sm font-medium">
-          Schema JSON
+          {t("Schema JSON")}
         </summary>
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
           {[
-            { label: `Version ${versionNumber}`, schema: version },
-            { label: "Current draft", schema: draft },
+            {
+              label: t("Version {number}", { number: versionNumber }),
+              schema: version,
+            },
+            { label: t("Current draft"), schema: draft },
           ].map(({ label, schema }) => (
             <section
               key={label}
-              aria-label={`${label} schema JSON`}
+              aria-label={t("{version} schema JSON", { version: label })}
               className="min-w-0"
             >
               <h3 className="mb-2 text-sm font-medium">{label}</h3>

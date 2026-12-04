@@ -4,7 +4,7 @@ import * as Sentry from "@sentry/nextjs";
 import { Alert } from "@form-forge/ui";
 import { Component, type ReactNode } from "react";
 
-type Props = { children: ReactNode; resetKey: string };
+type Props = { children: ReactNode; resetKey: string; message: string };
 type State = { failed: boolean };
 
 export class PreviewErrorBoundary extends Component<Props, State> {
@@ -26,12 +26,7 @@ export class PreviewErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.failed) {
-      return (
-        <Alert>
-          The preview could not render this draft. Your editor changes are still
-          available.
-        </Alert>
-      );
+      return <Alert>{this.props.message}</Alert>;
     }
     return this.props.children;
   }

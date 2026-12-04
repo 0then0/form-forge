@@ -13,10 +13,12 @@ export const DialogClose = DialogPrimitive.Close;
 export const DialogContent = ({
   children,
   className,
+  closeLabel = "Close dialog",
   variant = "default",
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   variant?: "default" | "panel";
+  closeLabel?: string;
 }) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-slate-950/40" />
@@ -33,7 +35,7 @@ export const DialogContent = ({
       {children}
       <DialogPrimitive.Close
         className="absolute top-4 right-4 rounded p-1 text-slate-500 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-500 focus-visible:outline-none"
-        aria-label="Close dialog"
+        aria-label={closeLabel}
       >
         <X className="size-4" />
       </DialogPrimitive.Close>

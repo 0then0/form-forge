@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Button } from "@form-forge/ui";
 import { Archive } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ export const ArchiveFormButton = ({
   formId: string;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -23,7 +25,9 @@ export const ArchiveFormButton = ({
   const archiveForm = async () => {
     if (
       !window.confirm(
-        "Archive this form? Its hosted page will stop accepting submissions.",
+        t(
+          "Archive this form? Its hosted page will stop accepting submissions.",
+        ),
       )
     ) {
       return;
@@ -35,12 +39,14 @@ export const ArchiveFormButton = ({
         `/api/admin/workspaces/${workspaceSlug}/forms/${formId}`,
         { method: "DELETE" },
       );
-      await readApiData(response, "Form could not be archived");
+      await readApiData(response, t("Form could not be archived"));
       router.push(`/app/${workspaceSlug}/forms`);
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Form could not be archived",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Form could not be archived"),
       );
     } finally {
       setPending(false);
@@ -56,7 +62,7 @@ export const ArchiveFormButton = ({
         onClick={() => void archiveForm()}
       >
         <Archive className="size-3.5" />{" "}
-        {pending ? "Archiving…" : "Archive form"}
+        {pending ? t("Archiving…") : t("Archive form")}
       </Button>
       {error ? (
         <p role="alert" className="mt-2 text-sm text-red-700">

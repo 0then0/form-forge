@@ -49,9 +49,16 @@ remain valid while the form is available, so a page that a visitor opened before
 you published a new version can still be submitted. Editing the draft never
 changes a published schema.
 
-`schema.settings.language` is `en` or `ru`. Definitions that omit it use `en`.
-`intake.message` contains the saved closed intake text, or the default for the
-returned version's language.
+`schema.settings.language` is `en`, `ru`, `es`, `de`, `fr`, `ja` or `pt-BR`.
+Definitions that omit it use `en`. The public `intake` object reports `closed`,
+`opensAt`, `closesAt` and `message`. The times are UTC or `null`. The message
+describes scheduled opening when applicable. Otherwise it contains the saved
+closed intake text or the default for the returned version's language.
+
+Policy updates accept an optional `policy.opensAt` with millisecond precision.
+Omit it to preserve the stored opening time or send `null` to clear it. When
+both times are set, the opening time must be strictly earlier than the closing
+time.
 
 ### Optional context
 
@@ -79,8 +86,10 @@ and `fieldErrors` are unchanged and still provide English validation text.
 
 A `409` caused by closed intake includes `error.closedIntake.customMessage`.
 Use that text when present. A `null` value calls for the default in the submitted
-version's language. The existing `error.message` contains the saved text or the
-English default.
+version's language. When `error.closedIntake.opensAt` is present, intake is
+scheduled and `error.message` describes the opening time in the submitted
+version's language. For other closures, `error.message` contains the saved text
+or the English default.
 
 ## Limits
 

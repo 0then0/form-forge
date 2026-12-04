@@ -12,7 +12,15 @@ export const FIELD_TYPES = [
 
 export type FieldType = (typeof FIELD_TYPES)[number];
 
-export const FORM_LANGUAGES = ["en", "ru"] as const;
+export const FORM_LANGUAGES = [
+  "en",
+  "ru",
+  "es",
+  "de",
+  "fr",
+  "ja",
+  "pt-BR",
+] as const;
 export const DEFAULT_FORM_LANGUAGE = "en";
 export type FormLanguage = (typeof FORM_LANGUAGES)[number];
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Alert, Button, Input, Label } from "@form-forge/ui";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -15,6 +16,7 @@ export const CreateWebhookForm = ({
   formId: string;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -38,7 +40,7 @@ export const CreateWebhookForm = ({
       );
       const created = await readApiData<{ secret: string }>(
         response,
-        "Could not create endpoint",
+        t("Could not create endpoint"),
       );
       setSecret(created.secret);
       setName("");
@@ -46,7 +48,9 @@ export const CreateWebhookForm = ({
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not create endpoint",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Could not create endpoint"),
       );
     } finally {
       setPending(false);
@@ -56,7 +60,7 @@ export const CreateWebhookForm = ({
   if (disabled) {
     return (
       <Alert tone="info">
-        Only workspace owners can create webhook endpoints.
+        {t("Only workspace owners can create webhook endpoints.")}
       </Alert>
     );
   }
@@ -64,7 +68,7 @@ export const CreateWebhookForm = ({
   return (
     <form className="space-y-4" onSubmit={(event) => void submit(event)}>
       <div className="space-y-2">
-        <Label htmlFor="endpoint-name">Endpoint name</Label>
+        <Label htmlFor="endpoint-name">{t("Endpoint name")}</Label>
         <Input
           id="endpoint-name"
           maxLength={120}
@@ -74,7 +78,7 @@ export const CreateWebhookForm = ({
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="endpoint-url">HTTPS URL</Label>
+        <Label htmlFor="endpoint-url">{t("HTTPS URL")}</Label>
         <Input
           id="endpoint-url"
           placeholder="https://example.com/webhooks/form-forge"
@@ -87,13 +91,13 @@ export const CreateWebhookForm = ({
       {error ? <Alert>{error}</Alert> : null}
       {secret ? (
         <Alert tone="success">
-          <p className="font-medium">Copy the signing secret now</p>
+          <p className="font-medium">{t("Copy the signing secret now")}</p>
           <p className="mt-1 font-mono text-xs break-all">{secret}</p>
-          <p className="mt-2 text-xs">It will not be shown again.</p>
+          <p className="mt-2 text-xs">{t("It will not be shown again.")}</p>
         </Alert>
       ) : null}
       <Button type="submit" disabled={pending || !name.trim() || !url.trim()}>
-        {pending ? "Creating…" : "Create endpoint"}
+        {pending ? t("Creating…") : t("Create endpoint")}
       </Button>
     </form>
   );

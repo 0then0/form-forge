@@ -1,3 +1,4 @@
+import { getUiTranslation } from "@/lib/i18n/server";
 import { Card, CardContent, CardHeader } from "@form-forge/ui";
 import { redirect } from "next/navigation";
 
@@ -13,6 +14,7 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  const { t } = await getUiTranslation();
   const { error } = await searchParams;
   const session = await getSession();
   if (session)
@@ -28,10 +30,10 @@ export default async function LoginPage({
             <span>Form Forge</span>
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-            Sign in to your workspace
+            {t("Sign in to your workspace")}
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Manage forms, submissions, versions, and delivery failures.
+            {t("Manage forms, submissions, versions, and delivery failures.")}
           </p>
         </CardHeader>
         <CardContent>

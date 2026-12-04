@@ -13,13 +13,30 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  APP_URL: http://localhost:3000
+  NEXTAUTH_URL: http://localhost:3000
+  NEXT_PUBLIC_APP_URL: http://localhost:3000
+  # Non-secret placeholders. Tests use local fixtures.
+  AUTH_GITHUB_ID: ci-placeholder
+  AUTH_GITHUB_SECRET: ci-placeholder
+  INNGEST_DEV: "1"
+  INNGEST_EVENT_KEY: local
+  INNGEST_SIGNING_KEY: local
+  TRUST_PROXY: "0"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
 jobs:
   node-compatibility:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/form_forge_ci
     strategy:
+      fail-fast: false
       matrix:
-        node: ["22.22.2", "24.15.0"]
+        node: ["22.22.2", "24.15.0", "26.0.0"]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,12 +55,77 @@ jobs:
       - name: Unit tests on the minimum supported Node versions
         run: pnpm test
 
+      - name: Generate disposable application keys
+        run: |
+          for key in AUTH_SECRET FINGERPRINT_SECRET WEBHOOK_ENCRYPTION_KEY; do
+            printf '%s=%s\n' "$key" "$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          done
+
+      - name: Production build on the minimum supported Node versions
+        env:
+          APP_URL: https://forms.example.org
+          NEXTAUTH_URL: https://forms.example.org
+          NEXT_PUBLIC_APP_URL: https://forms.example.org
+        run: pnpm build
+
+  postgres-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16", "17", "18", "19"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: form_forge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d form_forge_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/form_forge_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/form_forge_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --config.engineStrict=true
+
+      - name: Apply migrations to an empty database
+        run: pnpm db:migrate
+
+      - name: PostgreSQL integration tests
+        run: pnpm --filter @form-forge/web exec vitest run src/integration/pipeline.integration.test.ts scripts/migrate.integration.test.mjs
+
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: "24"
+            postgres: "16"
+          - node: "26"
+            postgres: "18"
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -57,18 +139,6 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/form_forge_ci
-      NEXTAUTH_URL: http://localhost:3000
-      APP_URL: http://localhost:3000
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
-      # Non-secret placeholders: the tests do not call GitHub or Inngest.
-      AUTH_GITHUB_ID: ci-placeholder
-      AUTH_GITHUB_SECRET: ci-placeholder
-      INNGEST_DEV: "1"
-      INNGEST_EVENT_KEY: local
-      INNGEST_SIGNING_KEY: local
-      TRUST_PROXY: "0"
-      NEXT_TELEMETRY_DISABLED: "1"
-      TURBO_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,7 +148,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: "24"
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - name: Generate disposable application keys
@@ -142,7 +212,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-diagnostics
+          name: playwright-diagnostics-node-${{ matrix.node }}-pg-${{ matrix.postgres }}
           path: |
             apps/web/playwright-report/
             apps/web/test-results/

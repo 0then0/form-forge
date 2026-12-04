@@ -1,3 +1,4 @@
+import { getUiTranslation } from "@/lib/i18n/server";
 import { formSchemaV1Schema } from "@form-forge/form-schema";
 import { Alert, Badge, Card, CardContent, CardHeader } from "@form-forge/ui";
 import Link from "next/link";
@@ -22,6 +23,7 @@ export default async function SubmissionDetailPage({
 }: {
   params: Promise<{ submissionId: string; workspaceSlug: string }>;
 }) {
+  const { t } = await getUiTranslation();
   const { submissionId, workspaceSlug } = await params;
   const [workspace, detail] = await Promise.all([
     requireWorkspace(workspaceSlug),
@@ -41,21 +43,21 @@ export default async function SubmissionDetailPage({
         href={`/app/${workspaceSlug}/submissions`}
         className="text-sm text-slate-600 hover:text-slate-950"
       >
-        ← Back to submissions
+        {t("← Back to submissions")}
       </Link>
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {detail.submission.formName} submission
+            {t("{name} submission", { name: detail.submission.formName })}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Version {detail.submission.versionNumber} ·{" "}
-            <LocalDateTime value={detail.submission.createdAt} />
+            {t("Version {number}", { number: detail.submission.versionNumber })}{" "}
+            · <LocalDateTime value={detail.submission.createdAt} />
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={statusTone[detail.submission.deliveryStatus]}>
-            {detail.submission.deliveryStatus}
+            {t(detail.submission.deliveryStatus)}
           </Badge>
           <PrintSubmissionButton />
         </div>
@@ -70,14 +72,16 @@ export default async function SubmissionDetailPage({
       />
       {detail.historyTruncated ? (
         <Alert className="mt-4" tone="info">
-          This submission has more than 200 history records. The newest records
-          are shown.
+          {t(
+            "This submission has more than 200 history records. The newest records are shown.",
+          )}
         </Alert>
       ) : null}
       {dispatchFailure ? (
         <Alert className="mt-4">
-          The delivery dispatcher could not enqueue this submission after
-          repeated attempts. It will continue retrying automatically.
+          {t(
+            "The delivery dispatcher could not enqueue this submission after repeated attempts. It will continue retrying automatically.",
+          )}
         </Alert>
       ) : null}
 
@@ -85,7 +89,7 @@ export default async function SubmissionDetailPage({
         <div className="space-y-6">
           <Card>
             <CardHeader>
-              <h2 className="font-semibold">Values</h2>
+              <h2 className="font-semibold">{t("Values")}</h2>
             </CardHeader>
             <CardContent>
               <dl className="divide-y divide-slate-100">
@@ -110,12 +114,12 @@ export default async function SubmissionDetailPage({
 
           <Card>
             <CardHeader>
-              <h2 className="font-semibold">Delivery history</h2>
+              <h2 className="font-semibold">{t("Delivery history")}</h2>
             </CardHeader>
             <CardContent className="space-y-4">
               {detail.deliveries.length === 0 ? (
                 <p className="text-sm text-slate-600">
-                  No endpoints were configured.
+                  {t("No endpoints were configured.")}
                 </p>
               ) : (
                 detail.deliveries.map((delivery) => {
@@ -135,7 +139,7 @@ export default async function SubmissionDetailPage({
                           </p>
                         </div>
                         <Badge tone={statusTone[delivery.status]}>
-                          {delivery.status}
+                          {t(delivery.status)}
                         </Badge>
                         <RetryButton
                           deliveryId={delivery.id}
@@ -153,7 +157,9 @@ export default async function SubmissionDetailPage({
                           {attempts.map((attempt) => (
                             <li key={attempt.id} className="text-sm">
                               <span className="font-medium">
-                                Attempt {attempt.attemptNumber}
+                                {t("Attempt {number}", {
+                                  number: attempt.attemptNumber,
+                                })}
                               </span>{" "}
                               <span className="text-slate-600">
                                 {attempt.httpStatus
@@ -191,24 +197,24 @@ export default async function SubmissionDetailPage({
         <aside className="space-y-6">
           <Card>
             <CardHeader>
-              <h2 className="font-semibold">Metadata</h2>
+              <h2 className="font-semibold">{t("Metadata")}</h2>
             </CardHeader>
             <CardContent>
               <dl className="space-y-3 text-sm">
                 <div>
-                  <dt className="text-slate-500">Submission ID</dt>
+                  <dt className="text-slate-500">{t("Submission ID")}</dt>
                   <dd className="mt-1 font-mono text-xs break-all">
                     {submissionId}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Version ID</dt>
+                  <dt className="text-slate-500">{t("Version ID")}</dt>
                   <dd className="mt-1 font-mono text-xs break-all">
                     {detail.submission.versionId}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Referrer</dt>
+                  <dt className="text-slate-500">{t("Referrer")}</dt>
                   <dd className="mt-1 break-all">
                     {detail.submission.referrer ?? "—"}
                   </dd>
@@ -220,7 +226,7 @@ export default async function SubmissionDetailPage({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-500">Fingerprint</dt>
+                  <dt className="text-slate-500">{t("Fingerprint")}</dt>
                   <dd className="mt-1 font-mono text-xs break-all">
                     {detail.submission.fingerprintHash ?? "—"}
                   </dd>
@@ -230,13 +236,13 @@ export default async function SubmissionDetailPage({
           </Card>
           <Card>
             <CardHeader>
-              <h2 className="font-semibold">Event timeline</h2>
+              <h2 className="font-semibold">{t("Event timeline")}</h2>
             </CardHeader>
             <CardContent>
               <ol className="space-y-4 border-l border-slate-200 pl-4">
                 {detail.events.map((event) => (
                   <li key={event.id}>
-                    <p className="text-sm font-medium">{event.type}</p>
+                    <p className="text-sm font-medium">{t(event.type)}</p>
                     <LocalDateTime
                       className="text-xs text-slate-500"
                       value={event.createdAt}

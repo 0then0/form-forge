@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { useUiTranslation } from "@/lib/i18n/client";
 
 const WARNING = "Discard unsaved form changes?";
 const GUARD_KEY = "__formForgeUnsavedGuard";
@@ -12,6 +13,8 @@ export const confirmClientNavigation = (): boolean =>
   );
 
 export const useUnsavedChangesWarning = (dirty: boolean) => {
+  const { t } = useUiTranslation();
+  const warning = t(WARNING);
   const wasDirty = useRef(false);
 
   useLayoutEffect(() => {
@@ -59,14 +62,14 @@ export const useUnsavedChangesWarning = (dirty: boolean) => {
       ) {
         return;
       }
-      if (!window.confirm(WARNING)) {
+      if (!window.confirm(warning)) {
         event.preventDefault();
       } else {
         clearGuard();
       }
     };
     const beforeHistoryNavigation = () => {
-      if (window.confirm(WARNING)) {
+      if (window.confirm(warning)) {
         window.removeEventListener("popstate", beforeHistoryNavigation);
         window.history.back();
         return;
@@ -74,7 +77,7 @@ export const useUnsavedChangesWarning = (dirty: boolean) => {
       window.history.pushState(guardedState, "", currentUrl);
     };
     const beforeClientNavigation = (event: Event) => {
-      if (!window.confirm(WARNING)) {
+      if (!window.confirm(warning)) {
         event.preventDefault();
       } else {
         clearGuard();
@@ -95,5 +98,5 @@ export const useUnsavedChangesWarning = (dirty: boolean) => {
       );
       document.removeEventListener("click", beforeNavigation, true);
     };
-  }, [dirty]);
+  }, [dirty, warning]);
 };

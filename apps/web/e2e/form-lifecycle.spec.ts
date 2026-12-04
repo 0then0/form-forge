@@ -67,51 +67,118 @@ test.afterAll(async () => {
   await pool.end();
 });
 
-test("keeps guest and signed-in home navigation within the viewport", async ({
+test("keeps both home actions visible and keyboard accessible in both themes", async ({
   page,
 }) => {
-  for (const signedIn of [false, true]) {
-    if (signedIn) {
-      await page.context().addCookies([
-        {
-          domain: "localhost",
-          httpOnly: true,
-          name: "next-auth.session-token",
-          path: "/",
-          sameSite: "Lax",
-          secure: false,
-          value: sessionToken,
-        },
-      ]);
-    }
-
-    for (const width of [320, 375, 390, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/");
-      await page.evaluate(() => document.fonts.ready);
-
-      const navigation = page.getByRole("navigation");
-      const workspaceLink = navigation.getByRole("link", {
-        name: signedIn ? "Open workspace" : "Sign in",
-        exact: true,
-      });
-      await expect(workspaceLink).toBeVisible();
-      await expect(workspaceLink).toHaveAttribute(
-        "href",
-        signedIn ? "/app" : "/login",
+  test.setTimeout(60_000);
+  const repository = "https://github.com/0then0/form-forge";
+  const workspaceLink = page.getByRole("link", { name: "Open workspace" });
+  const githubLink = page.getByRole("link", { name: "View on GitHub" });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.evaluate(() => document.fonts.ready);
+    for (const theme of ["Light theme", "Dark theme", "System theme"]) {
+      await page.getByRole("button", { name: theme }).click();
+      await expect(page.getByRole("button", { name: theme })).toHaveAttribute(
+        "aria-pressed",
+        "true",
       );
-      await expect(
-        page.getByRole("link", { name: "Open the workspace", exact: true }),
-      ).toHaveAttribute("href", signedIn ? "/app" : "/login");
-
-      const bounds = await workspaceLink.boundingBox();
-      if (!bounds) throw new Error("Workspace link must have visible bounds");
-      expect(bounds.x).toBeGreaterThanOrEqual(0);
-      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      for (const action of [workspaceLink, githubLink]) {
+        await expect(action).toBeVisible();
+        const bounds = await action.boundingBox();
+        if (!bounds) throw new Error("Home action must have visible bounds");
+        expect(bounds.x).toBeGreaterThanOrEqual(0);
+        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      }
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
     }
+  }
+  await expect(workspaceLink).toHaveAttribute("href", "/login");
+  await expect(githubLink).toHaveAttribute("href", repository);
+  await page.getByRole("button", { name: "Dark theme" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(workspaceLink).toBeFocused();
+  expect(
+    await workspaceLink.evaluate((link) => link.matches(":focus-visible")),
+  ).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(githubLink).toBeFocused();
+  expect(
+    await githubLink.evaluate((link) => link.matches(":focus-visible")),
+  ).toBe(true);
+  await page.route(repository, (route) =>
+    route.fulfill({ body: "GitHub destination" }),
+  );
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(repository);
+
+  await page.context().addCookies([
+    {
+      domain: "localhost",
+      httpOnly: true,
+      name: "next-auth.session-token",
+      path: "/",
+      sameSite: "Lax",
+      secure: false,
+      value: sessionToken,
+    },
+  ]);
+  await page.goto("/");
+  await expect(workspaceLink).toHaveAttribute("href", "/app");
+  await page.getByRole("button", { name: "Dark theme" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(workspaceLink).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`/app/${workspaceSlug}/forms`, {
+    timeout: 20_000,
+  });
+});
+
+test("switches home and workspace to each supported interface language", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.context().addCookies([
+    {
+      domain: "localhost",
+      httpOnly: true,
+      name: "next-auth.session-token",
+      path: "/",
+      sameSite: "Lax",
+      secure: false,
+      value: sessionToken,
+    },
+  ]);
+  const headings = {
+    ru: ["Создавайте формы и собирайте ответы", "Формы"],
+    es: ["Crea formularios y recopila respuestas", "Formularios"],
+    de: ["Formulare erstellen und Antworten sammeln", "Formulare"],
+    fr: ["Créez des formulaires et recueillez des réponses", "Formulaires"],
+    ja: ["フォームを作成して回答を集める", "フォーム"],
+    "pt-BR": ["Crie formulários e colete respostas", "Formulários"],
+  } as const;
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const [locale, [home, forms]] of Object.entries(headings)) {
+    await page.goto("/");
+    await page.getByRole("combobox").selectOption(locale);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(
+      page.getByRole("heading", { name: home, level: 1 }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    await page.locator("main a[href='/app']").click();
+    await expect(
+      page.getByRole("heading", { name: forms, level: 1 }),
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
   }
 });
 
@@ -602,8 +669,7 @@ test("manages intake, private metadata, processing, columns, filtered CSV and co
   ).not.toBeChecked();
   await page.getByLabel("Pause responses").check();
   await page.getByLabel("Closed intake message").fill("Intake paused by owner");
-  await page.getByRole("button", { name: "Save intake settings" }).click();
-  await expect(page.getByRole("status")).toHaveText("Intake settings saved");
+  await saveIntakeSettings(page);
   await oldTab
     .getByRole("textbox", { name: "Name", exact: true })
     .fill("Ada private");
@@ -611,8 +677,7 @@ test("manages intake, private metadata, processing, columns, filtered CSV and co
   await expect(oldTab.getByText("Intake paused by owner")).toBeVisible();
   await page.getByLabel("Pause responses").uncheck();
   await page.getByLabel("Maximum accepted responses").fill("1");
-  await page.getByRole("button", { name: "Save intake settings" }).click();
-  await expect(page.getByRole("status")).toHaveText("Intake settings saved");
+  await saveIntakeSettings(page);
   const accepted = oldTab.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -1018,6 +1083,21 @@ test("auto-resizes multiple cross-origin embeds and ignores forged messages whil
   );
 });
 
+const saveIntakeSettings = async (page: Page) => {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith("/policy"),
+  );
+  await page.getByRole("button", { name: "Save intake settings" }).click();
+  const response = await saved;
+  expect(response.status()).toBe(200);
+  await expect(
+    page.getByText("Intake settings saved", { exact: true }),
+  ).toBeVisible();
+  return response;
+};
+
 const openForms = async (page: Page) => {
   await page.context().addCookies([
     {
@@ -1117,8 +1197,12 @@ test("copies a prefilled link from the published version and honors edits and dr
   await context.grantPermissions(["clipboard-read", "clipboard-write"], {
     origin: "http://localhost:3000",
   });
-  await publishedOption.selectOption({ label: "Workshop" });
-  await page.getByRole("button", { name: "Copy link", exact: true }).click();
+  const copyLink = page.getByRole("button", { name: "Copy link", exact: true });
+  await expect(async () => {
+    await publishedOption.selectOption({ label: "Workshop" });
+    await expect(copyLink).toBeEnabled({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+  await copyLink.click();
   await expect(page.getByText("Link copied", { exact: true })).toBeVisible();
   const link = new URL(
     await page.evaluate(() => navigator.clipboard.readText()),
@@ -1410,9 +1494,7 @@ test("publishes Russian system text on both surfaces and keeps the open version 
   ).toHaveText("Выберите вариант");
 
   await page.getByLabel("Pause responses").check();
-  const saveIntake = page.getByRole("button", { name: "Save intake settings" });
-  await saveIntake.click();
-  await expect(page.getByText("Intake settings saved")).toBeVisible();
+  await saveIntakeSettings(page);
   await name.fill("Борис");
   const closedReply = hosted.waitForResponse((response) =>
     response.url().endsWith(`${imported.replace("/f/", "/api/forms/")}/submit`),
@@ -1437,8 +1519,7 @@ test("publishes Russian system text on both surfaces and keeps the open version 
 
   const customClosed = "This form is no longer accepting responses.";
   await page.getByLabel("Closed intake message").fill(customClosed);
-  await saveIntake.click();
-  await expect(page.getByText("Intake settings saved")).toBeVisible();
+  await saveIntakeSettings(page);
   await hosted.reload();
   await expect(hosted.getByText(customClosed)).toBeVisible();
 });
@@ -1468,7 +1549,7 @@ test("rejects an unsupported template language and publishes older templates in 
     page,
     JSON.stringify({
       ...template,
-      form: { ...template.form, settings: { ...settings, language: "fr" } },
+      form: { ...template.form, settings: { ...settings, language: "it" } },
     }),
   );
   await expect(page.getByRole("alert")).toContainText("form.settings.language");
@@ -1494,4 +1575,126 @@ test("rejects an unsupported template language and publishes older templates in 
   await expect(
     page.getByLabel("Choice").locator('option[value=""]'),
   ).toHaveText("Select an option");
+});
+
+test("publishes a scheduled form and opens the same hosted page and iframe at its deadline", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await context.addCookies([
+    {
+      domain: "localhost",
+      httpOnly: true,
+      name: "next-auth.session-token",
+      path: "/",
+      sameSite: "Lax",
+      secure: false,
+      value: sessionToken,
+    },
+  ]);
+  const name = "Inscription à l’atelier";
+  const admin = `/api/admin/workspaces/${workspaceSlug}/forms`;
+  const headers = { origin: "http://localhost:3000" };
+  const create = await page.request.post(admin, { headers, data: { name } });
+  expect(create.status()).toBe(201);
+  const { data: form } = (await create.json()) as {
+    data: { id: string; slug: string; updatedAt: string };
+  };
+  const sessionReady = page.waitForResponse((response) =>
+    response.url().endsWith("/api/auth/session"),
+  );
+  await page.goto(`/app/${workspaceSlug}/forms/${form.id}`);
+  await expect(page.getByLabel("Opening time (UTC)")).toBeVisible();
+  await sessionReady;
+  const schema = { ...defaultFormSchema(), title: name };
+  schema.settings = {
+    ...schema.settings,
+    language: "fr",
+    submitLabel: "Envoyer",
+    successTitle: "Réponse reçue",
+  };
+  schema.fields = [
+    {
+      id: crypto.randomUUID(),
+      key: "name",
+      label: "Nom",
+      required: true,
+      type: "shortText",
+      width: "full",
+    },
+  ];
+
+  const dbClock = await pool.query<{ epoch_ms: string }>(
+    "select extract(epoch from clock_timestamp()) * 1000 as epoch_ms",
+  );
+  const opensAt = new Date(
+    Math.ceil((Number(dbClock.rows[0]?.epoch_ms) + 24_000) / 1000) * 1000 + 125,
+  );
+  await page
+    .getByLabel("Opening time (UTC)")
+    .fill(opensAt.toISOString().slice(0, -1));
+  const saved = await saveIntakeSettings(page);
+  expect(await saved.json()).toMatchObject({
+    data: { opensAt: opensAt.toISOString() },
+  });
+  const publish = await page.request.post(`${admin}/${form.id}/publish`, {
+    headers,
+    data: { schema, expectedRevision: form.updatedAt },
+  });
+  expect(publish.status()).toBe(201);
+  const { data: version } = (await publish.json()) as { data: { id: string } };
+  const publicUrl = `/f/${form.slug}`;
+  const embedPage = await context.newPage();
+  const [, frame] = await Promise.all([
+    page.goto(publicUrl),
+    openEmbeddedForm(embedPage, publicUrl),
+  ]);
+  for (const surface of [page, frame]) {
+    await expect(
+      surface.getByText(/^Vous pourrez répondre.*,125 UTC\.$/),
+    ).toBeVisible();
+    await expect(surface.getByRole("button", { name: "Envoyer" })).toBeHidden();
+  }
+  const early = await page.request.post(`/api/forms/${form.slug}/submit`, {
+    headers: { "Idempotency-Key": "scheduled-early" },
+    data: { versionId: version.id, values: { name: "Ada" } },
+  });
+  expect(early.status()).toBe(409);
+  expect(await early.json()).toMatchObject({
+    error: { closedIntake: { opensAt: opensAt.toISOString() } },
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const result = await pool.query<{ opened: boolean }>(
+          "select clock_timestamp() >= $1::timestamptz as opened",
+          [opensAt.toISOString()],
+        );
+        return result.rows[0]?.opened;
+      },
+      { timeout: 32_000 },
+    )
+    .toBe(true);
+  const embeddedForm = embedPage
+    .frames()
+    .find((child) => child.url().endsWith(`${publicUrl}?embed=1`));
+  if (!embeddedForm) throw new Error("Missing embedded form");
+  await Promise.all([page.reload(), embeddedForm.goto(embeddedForm.url())]);
+  await expect(page.getByRole("button", { name: "Envoyer" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Envoyer" })).toBeVisible();
+  await frame.getByLabel("Nom").fill("Ada");
+  const accepted = embedPage.waitForResponse((response) =>
+    response.url().endsWith(`/api/forms/${form.slug}/submit`),
+  );
+  await frame.getByRole("button", { name: "Envoyer" }).click();
+  expect((await accepted).status()).toBe(201);
+  await expect(
+    frame.getByRole("heading", { name: "Réponse reçue" }),
+  ).toBeVisible();
+  const published = await page.request.get(`/api/forms/${form.slug}`);
+  expect(await published.json()).toMatchObject({
+    data: { versionId: version.id, intake: { closed: false } },
+  });
 });

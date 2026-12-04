@@ -17,15 +17,18 @@ You edit a draft and publish it as an immutable version. You can compare
 published versions and restore any of them into a new draft. Existing responses
 always keep a reference to the version they were submitted against.
 
-The interface supports system, light and dark themes.
+The interface supports system, light and dark themes. Choose an interface
+language on the home page. The browser remembers the choice, and uses its
+preferred supported language on the first visit.
 
 ### Form language
 
-Choose **Form language** in the editor and publish the draft. **English** and
-**Русский** set the language of the public page and embedded form, including the
-default select prompt, validation and submission messages, and save, resume and
-retry controls. Older definitions without a language use English. An open form
-keeps the language of the version the visitor started filling in.
+Choose **Form language** in the editor and publish the draft. English, Russian,
+Spanish, German, French, Japanese and Brazilian Portuguese are available. This
+setting controls the default select prompt, scheduling and submission messages,
+validation, and save, resume and retry controls on the public page and in the
+iframe. Definitions without a language use English. An open form keeps the
+language of the version the visitor started filling in.
 
 Questions, hints, option labels, button labels and completion text are shown as
 saved. The editor starts with **Submit**, **Thank you** and an English success
@@ -175,22 +178,27 @@ processing and in-progress webhook deliveries for the form must finish first.
 Open **Intake and privacy** in the form editor to:
 
 - pause or resume the form;
-- set a closing time, in UTC;
+- schedule opening and closing times in UTC;
 - set a maximum number of accepted responses;
 - customize the message shown when the form is closed.
 
-Leave the closing time or maximum empty for no limit. These settings take effect
-immediately for every published version, including pages that visitors already
-have open. Archiving a form also takes it offline.
+Leave a time or the maximum empty to omit that limit. The opening time must be
+earlier than the closing time when both are set. You can publish and share the
+form before intake opens. The public page and iframe show the scheduled time
+in UTC. Visitors can refresh the same page to answer once intake opens.
+
+These settings take effect immediately for every published version, including
+pages that visitors already have open. A manual pause or exhausted limit takes
+priority over scheduling. Archiving a form also takes it offline.
 
 Leave **Closed intake message** empty to use the default message in the
 visitor's published version language. New forms start with this default.
 Existing forms retain their saved message. Clear the field and save the intake
 settings to switch to the localized default.
 
-The closing time is checked against the database clock for each new response, so
-no scheduled job is needed. To resume a form after its closing time has passed or
-its limit was reached, also clear the time or raise the limit.
+The database clock determines admission for each new response. Intake includes
+the opening instant and excludes the closing instant. To resume after the
+closing time or response limit has been reached, clear the time or raise the limit.
 
 Two visitors can never take the same last place: admission, quota, the accepted
 count and the response itself are written in one transaction under a lock on the

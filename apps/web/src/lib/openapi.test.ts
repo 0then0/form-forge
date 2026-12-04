@@ -15,7 +15,7 @@ test("publishes reusable JSON Schemas and actual product routes without weakenin
   expect(spec.paths["/api/forms/{slug}/submit"].post.security).toEqual([]);
   const settings = spec.components.schemas.FormSchema.properties.settings;
   expect(settings.properties.language).toMatchObject({
-    enum: ["en", "ru"],
+    enum: ["en", "ru", "es", "de", "fr", "ja", "pt-BR"],
     default: "en",
   });
   expect(settings.required).not.toContain("language");

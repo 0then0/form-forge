@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Select } from "@form-forge/ui";
 import { useRouter } from "next/navigation";
 
@@ -14,11 +15,12 @@ export const WorkspaceSwitcher = ({
   currentSlug: string;
   workspaces: Workspace[];
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
 
   return (
     <Select
-      aria-label="Workspace"
+      aria-label={t("Workspace")}
       className="h-9 min-w-0 py-1"
       value={currentSlug}
       onChange={(event) => {

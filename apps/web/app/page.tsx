@@ -1,132 +1,125 @@
 import { Button } from "@form-forge/ui";
-import { ArrowRight, Braces, RefreshCcw, Webhook } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarClock,
+  Layers,
+  Server,
+  Webhook,
+} from "lucide-react";
 import Link from "next/link";
 
 import { getSession } from "@/auth/session";
 import { BrandMark } from "@/components/brand-mark";
+import { LanguageSelect } from "@/components/language-select";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { getUiTranslation } from "@/lib/i18n/server";
+
+const repository = "https://github.com/0then0/form-forge";
 
 const features = [
   {
-    icon: Braces,
-    title: "Schema-first forms",
+    icon: Layers,
+    title: "Versioned forms",
     description:
-      "Publish immutable versions and keep the schema behind every response.",
+      "Published versions stay fixed. Each response records the version it was submitted to.",
+  },
+  {
+    icon: CalendarClock,
+    title: "Scheduled intake",
+    description:
+      "Set opening and closing times, pause intake, or cap the number of responses.",
   },
   {
     icon: Webhook,
-    title: "Observable delivery",
-    description: "Every delivery attempt, error, and response is inspectable.",
+    title: "Webhook delivery history",
+    description: "See every delivery attempt and retry failed deliveries.",
   },
   {
-    icon: RefreshCcw,
-    title: "Reliable retries",
-    description: "Durable background delivery with controlled manual recovery.",
+    icon: Server,
+    title: "Self-hosting",
+    description:
+      "Run Form Forge on your infrastructure and keep responses and submission metadata in your database.",
   },
 ];
 
 export default async function MarketingPage() {
-  const session = await getSession();
-  const isSignedIn = Boolean(session?.user?.id);
-  const workspaceHref = isSignedIn ? "/app" : "/login";
+  const [session, { t }] = await Promise.all([
+    getSession(),
+    getUiTranslation(),
+  ]);
+  const workspaceHref = session?.user?.id ? "/app" : "/login";
 
   return (
-    <main>
-      <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6 sm:py-6">
+    <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-slate-200 py-4 sm:py-5">
         <Link
           href="/"
-          className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap text-slate-950"
+          className="flex items-center gap-2 rounded-md font-semibold tracking-tight text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
         >
           <BrandMark />
           <span>Form Forge</span>
         </Link>
-        <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex max-w-full flex-wrap items-center gap-2 sm:gap-3">
+          <LanguageSelect />
           <ThemeToggle />
-          <Button asChild variant="secondary" size="sm">
-            <Link href={workspaceHref}>
-              {isSignedIn ? "Open workspace" : "Sign in"}
-            </Link>
-          </Button>
         </div>
-      </nav>
-      <section className="mx-auto max-w-4xl px-6 py-24 text-center">
-        <p className="text-sm font-medium text-blue-700">
-          Free and open-source form platform
-        </p>
-        <h1 className="mt-4 text-4xl font-semibold tracking-tight text-slate-950 sm:text-6xl">
-          Forms with an inspectable delivery pipeline.
-        </h1>
-        <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-          Define a schema, publish an immutable version, collect submissions,
-          and understand exactly what happened to every webhook.
-        </p>
-        <p className="mx-auto mt-4 max-w-2xl text-sm leading-6 text-slate-500">
-          Self-hosted, libre software under Apache 2.0. Free to use, study,
-          modify, and share.
-        </p>
-        <div className="mt-8 flex flex-wrap justify-center gap-3">
-          <Button asChild>
-            <Link href={workspaceHref}>
-              Open the workspace <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-          <Button asChild variant="secondary">
-            <a href="https://github.com/0then0/form-forge">View source</a>
-          </Button>
-        </div>
-      </section>
-      <section
-        aria-label="Features"
-        className="mx-auto grid max-w-6xl gap-4 px-6 pb-12 md:grid-cols-3"
-      >
-        {features.map((feature) => (
-          <article
-            key={feature.title}
-            className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-          >
-            <feature.icon className="size-5 text-blue-700" />
-            <h2 className="mt-4 font-semibold text-slate-950">
-              {feature.title}
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              {feature.description}
-            </p>
-          </article>
-        ))}
-      </section>
-      <section
-        aria-labelledby="privacy-heading"
-        className="mx-auto max-w-6xl px-6 pb-24"
-      >
-        <div className="grid gap-6 border-t border-slate-200 pt-8 md:grid-cols-[1fr_2fr]">
-          <div>
-            <h2
-              id="privacy-heading"
-              className="text-xl font-semibold tracking-tight text-slate-950"
-            >
-              Privacy and ownership
-            </h2>
-            <a
-              href="https://github.com/0then0/form-forge/blob/main/LICENSE"
-              className="mt-3 inline-block text-sm text-blue-700 underline underline-offset-4"
-            >
-              Apache 2.0 license
-            </a>
+      </header>
+      <main>
+        <section className="max-w-3xl py-10 sm:py-12 lg:py-14">
+          <h1 className="text-[2.125rem] leading-tight font-semibold tracking-tight text-balance text-slate-950 sm:text-5xl lg:text-6xl">
+            {t("Create forms and collect responses")}
+          </h1>
+          <p className="mt-4 max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
+            {t("Share a form by link or embed it on your site.")}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Button asChild>
+              <Link href={workspaceHref}>
+                {t("Open workspace")}{" "}
+                <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </Button>
+            <Button asChild variant="secondary">
+              <a href={repository}>{t("View on GitHub")}</a>
+            </Button>
           </div>
-          <div className="space-y-3 text-sm leading-7 text-slate-600">
-            <p>
-              Form Forge includes no product analytics or advertising trackers
-              and sends no usage reports to the project authors.
-            </p>
-            <p>
-              Responses and submission metadata are stored in your own database.
-              You control the code, the deployment, and the data. Optional
-              Sentry error and performance reporting is configured by the
-              deployment owner.
-            </p>
-          </div>
-        </div>
-      </section>
-    </main>
+        </section>
+        <section
+          aria-label={t("Features")}
+          className="grid gap-x-10 sm:grid-cols-2"
+        >
+          {features.map(({ icon: Icon, title, description }) => (
+            <article
+              key={title}
+              className="flex min-w-0 items-start gap-4 border-t border-slate-200 py-5 sm:py-6"
+            >
+              <Icon
+                className="mt-0.5 size-5 shrink-0 text-blue-700"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <h2 className="font-semibold text-slate-950">{t(title)}</h2>
+                <p className="mt-1 max-w-md text-sm leading-6 text-slate-600">
+                  {t(description)}
+                </p>
+              </div>
+            </article>
+          ))}
+        </section>
+      </main>
+      <footer className="mt-2 flex flex-wrap items-start justify-between gap-x-8 gap-y-3 border-t border-slate-200 py-5 text-sm leading-6 text-slate-600 sm:py-6">
+        <p className="max-w-3xl">
+          {t(
+            "Form Forge includes no product analytics or advertising trackers and sends no usage reports to the project authors. Deployment owners can enable Sentry for error and performance reporting.",
+          )}
+        </p>
+        <a
+          href={`${repository}/blob/main/LICENSE`}
+          className="rounded-sm text-blue-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+        >
+          {t("Apache 2.0 license")}
+        </a>
+      </footer>
+    </div>
   );
 }
