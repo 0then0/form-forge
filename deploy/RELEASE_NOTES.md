@@ -1,17 +1,25 @@
-# 0.8.0
+# 0.9.0
 
-Workspace members can print an individual response or save it as a PDF from
-the submission detail. The document uses the title, question order, and choice
-labels from the published version the respondent answered.
+Organizers can publish and share a form before intake opens. The hosted form
+and its embed show the opening time in UTC in the published form's language.
+The release also refreshes the homepage and adds Russian, Spanish, German,
+French, Japanese and Brazilian Portuguese across the interface.
 
-## Upgrade from 0.7.0
+## Upgrade from 0.8.0
 
-Back up your installation and keys, then follow the
+Back up the database and application keys. Follow the
 [installation guide](README.md) to update the source and rebuild the images.
-This release requires no database migrations or environment changes. To roll
-back, rebuild from the 0.7.0 source and follow the
-[verification guide](VERIFICATION.md).
+Apply migration `0008_scheduled_intake` before starting the updated web
+application. It adds a nullable opening time and an intake window constraint.
+Existing forms retain their intake behavior. No new environment variables
+are required.
+
+For an application rollback, rebuild from the 0.8.0 source and keep the
+applied migration. The old application does not enforce scheduled opening,
+so pause affected forms before rolling back if their opening time is in the
+future.
 
 ## Verification
 
-The release includes a source archive with provenance and SHA-256 checksums.
+Follow the [verification guide](VERIFICATION.md) after upgrading. The release
+includes a source archive with provenance and SHA-256 checksums.
