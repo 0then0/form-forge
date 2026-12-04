@@ -543,7 +543,18 @@ commit;""")
         migrations = sql(
             "select id,hash,created_at from drizzle.__drizzle_migrations order by id"
         )
-        assert len(migrations) == 6
+        migration_dir = installation / "apps/web/drizzle"
+        journal = json.loads((migration_dir / "meta/_journal.json").read_text())
+        expected_migrations = [
+            (
+                hashlib.sha256((migration_dir / f"{entry['tag']}.sql").read_bytes()).hexdigest(),
+                entry["when"],
+            )
+            for entry in journal["entries"]
+        ]
+        assert [(row["hash"], row["created_at"]) for row in migrations] == (
+            expected_migrations
+        ), "Applied migrations do not match the release journal"
         dc("run", "--rm", "migrate")
         assert (
             sql(
