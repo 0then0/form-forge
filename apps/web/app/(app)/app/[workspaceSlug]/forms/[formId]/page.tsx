@@ -45,6 +45,7 @@ export default async function FormEditorPage({
         initialPolicy={{
           collectMetadata: form.collectMetadata,
           paused: form.paused,
+          opensAt: form.opensAt?.toISOString() ?? null,
           closesAt: form.closesAt?.toISOString() ?? null,
           maxAccepted: form.maxAccepted,
           closedMessage: form.closedMessage,

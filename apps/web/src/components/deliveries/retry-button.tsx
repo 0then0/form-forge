@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Button } from "@form-forge/ui";
 import { RefreshCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ export const RetryButton = ({
   disabled: boolean;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [refreshing, startTransition] = useTransition();
@@ -29,10 +31,10 @@ export const RetryButton = ({
         `/api/admin/workspaces/${workspaceSlug}/deliveries/${deliveryId}/retry`,
         { method: "POST" },
       );
-      await readApiData(response, "Retry failed");
+      await readApiData(response, t("Retry failed"));
       startTransition(() => router.refresh());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Retry failed");
+      setError(caught instanceof Error ? t(caught.message) : t("Retry failed"));
     } finally {
       setPending(false);
     }
@@ -47,7 +49,7 @@ export const RetryButton = ({
         onClick={() => void retry()}
       >
         <RefreshCcw className="size-3.5" />
-        {pending || refreshing ? "Queuing…" : "Retry"}
+        {pending || refreshing ? t("Queuing…") : t("Retry")}
       </Button>
       {error ? (
         <p role="alert" className="mt-1 text-xs text-red-700">

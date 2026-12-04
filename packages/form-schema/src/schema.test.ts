@@ -67,7 +67,7 @@ describe("FormSchemaV1", () => {
     expect(
       formSchemaV1Schema.safeParse({
         ...schema,
-        settings: { ...schema.settings, language: "fr" },
+        settings: { ...schema.settings, language: "it" },
       }).success,
     ).toBe(false);
   });

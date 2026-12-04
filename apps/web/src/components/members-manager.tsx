@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Alert,
   Badge,
@@ -34,6 +35,7 @@ export const MembersManager = ({
   initialMembers: Member[];
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("viewer");
@@ -57,12 +59,14 @@ export const MembersManager = ({
           method,
         },
       );
-      await readApiData(response, "Membership update failed");
+      await readApiData(response, t("Membership update failed"));
       setEmail("");
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Membership update failed",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Membership update failed"),
       );
     } finally {
       setPending(false);
@@ -82,14 +86,18 @@ export const MembersManager = ({
           <Card key={member.userId}>
             <CardContent className="flex flex-wrap items-center gap-4">
               <div className="min-w-0 flex-1">
-                <p className="font-medium">{member.name ?? "Unnamed user"}</p>
+                <p className="font-medium">
+                  {member.name ?? t("Unnamed user")}
+                </p>
                 <p className="truncate text-sm text-slate-600">
                   {member.email}
                 </p>
               </div>
               {canManage ? (
                 <Select
-                  aria-label={`Role for ${member.email ?? member.name ?? "member"}`}
+                  aria-label={t("Role for {user}", {
+                    user: member.email ?? member.name ?? t("Unnamed user"),
+                  })}
                   className="w-32"
                   disabled={pending}
                   value={member.role}
@@ -100,12 +108,12 @@ export const MembersManager = ({
                     })
                   }
                 >
-                  <option value="owner">Owner</option>
-                  <option value="editor">Editor</option>
-                  <option value="viewer">Viewer</option>
+                  <option value="owner">{t("Owner")}</option>
+                  <option value="editor">{t("Editor")}</option>
+                  <option value="viewer">{t("Viewer")}</option>
                 </Select>
               ) : (
-                <Badge>{member.role}</Badge>
+                <Badge>{t(member.role)}</Badge>
               )}
               {canManage ? (
                 <Button
@@ -116,7 +124,7 @@ export const MembersManager = ({
                     void mutate("DELETE", undefined, member.userId)
                   }
                 >
-                  Remove
+                  {t("Remove")}
                 </Button>
               ) : null}
             </CardContent>
@@ -131,7 +139,9 @@ export const MembersManager = ({
               onSubmit={add}
             >
               <div className="space-y-2">
-                <Label htmlFor="member-email">Add existing user by email</Label>
+                <Label htmlFor="member-email">
+                  {t("Add existing user by email")}
+                </Label>
                 <Input
                   id="member-email"
                   required
@@ -141,24 +151,25 @@ export const MembersManager = ({
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="member-role">Role</Label>
+                <Label htmlFor="member-role">{t("Role")}</Label>
                 <Select
                   id="member-role"
                   value={role}
                   onChange={(event) => setRole(event.target.value as Role)}
                 >
-                  <option value="viewer">Viewer</option>
-                  <option value="editor">Editor</option>
-                  <option value="owner">Owner</option>
+                  <option value="viewer">{t("Viewer")}</option>
+                  <option value="editor">{t("Editor")}</option>
+                  <option value="owner">{t("Owner")}</option>
                 </Select>
               </div>
               <Button type="submit" disabled={pending || !email.trim()}>
-                {pending ? "Adding…" : "Add member"}
+                {pending ? t("Adding…") : t("Add member")}
               </Button>
             </form>
             <p className="mt-3 text-xs text-slate-500">
-              The user must sign in once before they can be added. Email
-              invitations are not available.
+              {t(
+                "The user must sign in once before they can be added. Email invitations are not available.",
+              )}
             </p>
           </CardContent>
         </Card>

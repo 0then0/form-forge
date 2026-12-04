@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import type { FormSchemaV1 } from "@form-forge/form-schema";
 import {
   Button,
@@ -21,6 +22,7 @@ export const PrefilledLinks = ({
   publicUrl: string;
   schema: FormSchemaV1;
 }) => {
+  const { t } = useUiTranslation();
   const id = useId();
   const fields = getPrefillFields(schema);
   const [fieldKey, setFieldKey] = useState(fields[0]?.key);
@@ -44,16 +46,17 @@ export const PrefilledLinks = ({
   return (
     <Card>
       <div className="border-b border-slate-100 px-5 py-4">
-        <h2 className="font-semibold">Prefilled links</h2>
+        <h2 className="font-semibold">{t("Prefilled links")}</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Choose an option from the published version. Its value is visible in
-          the URL. Respondents can change their answer.
+          {t(
+            "Choose an option from the published version. Its value is visible in the URL. Respondents can change their answer.",
+          )}
         </p>
       </div>
       <CardContent className="space-y-3">
         {fields.length > 1 ? (
           <div className="space-y-1">
-            <Label htmlFor={`${id}-field`}>Published field</Label>
+            <Label htmlFor={`${id}-field`}>{t("Published field")}</Label>
             <Select
               id={`${id}-field`}
               value={field.key}
@@ -72,7 +75,9 @@ export const PrefilledLinks = ({
           </div>
         ) : null}
         <div className="space-y-1">
-          <Label htmlFor={`${id}-option`}>{field.label} option</Label>
+          <Label htmlFor={`${id}-option`}>
+            {t("{field} option", { field: field.label })}
+          </Label>
           <Select
             id={`${id}-option`}
             value={value}
@@ -81,7 +86,7 @@ export const PrefilledLinks = ({
               setCopyFeedback(undefined);
             }}
           >
-            <option value="">Choose an option</option>
+            <option value="">{t("Choose an option")}</option>
             {field.options.map((option) => (
               <option key={option.value} value={option.value}>
                 {field.options.some(
@@ -95,7 +100,7 @@ export const PrefilledLinks = ({
         </div>
         {url ? (
           <div className="space-y-1">
-            <Label htmlFor={`${id}-link`}>Link</Label>
+            <Label htmlFor={`${id}-link`}>{t("Link")}</Label>
             <Input
               id={`${id}-link`}
               value={url}
@@ -110,13 +115,15 @@ export const PrefilledLinks = ({
           disabled={!url}
           onClick={() => void copy()}
         >
-          <Copy className="size-4" /> Copy link
+          <Copy className="size-4" /> {t("Copy link")}
         </Button>
         {copyFeedback?.url === url ? (
           <p className="text-sm" role="status">
             {copyFeedback.copied
-              ? "Link copied"
-              : "Clipboard unavailable. Select the link to copy it manually."}
+              ? t("Link copied")
+              : t(
+                  "Clipboard unavailable. Select the link to copy it manually.",
+                )}
           </p>
         ) : null}
       </CardContent>

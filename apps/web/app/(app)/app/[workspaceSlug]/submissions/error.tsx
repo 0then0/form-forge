@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { SectionError } from "@/components/section-error";
 
 export default function SubmissionsError({
@@ -9,12 +10,15 @@ export default function SubmissionsError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const { t } = useUiTranslation();
   return (
     <SectionError
-      description="Submission data could not be loaded. No records were changed."
+      description={t(
+        "Submission data could not be loaded. No records were changed.",
+      )}
       error={error}
       reset={reset}
-      title="Submissions unavailable"
+      title={t("Submissions unavailable")}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { getUiTranslation } from "@/lib/i18n/server";
 import { Badge, EmptyState } from "@form-forge/ui";
 import { FileText } from "lucide-react";
 import Link from "next/link";
@@ -16,6 +17,7 @@ export default async function FormsPage({
   params: Promise<{ workspaceSlug: string }>;
   searchParams: Promise<{ archived?: string }>;
 }) {
+  const { t } = await getUiTranslation();
   const { workspaceSlug } = await params;
   const archived = (await searchParams).archived === "1";
   const [workspace, forms] = await Promise.all([
@@ -29,9 +31,11 @@ export default async function FormsPage({
     <div>
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Forms</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {t("Forms")}
+          </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Draft, publish, and inspect immutable schema versions.
+            {t("Draft, publish, and inspect immutable schema versions.")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -46,29 +50,33 @@ export default async function FormsPage({
           />
         </div>
       </div>
-      <nav aria-label="Form status" className="mb-5 flex gap-2 text-sm">
+      <nav aria-label={t("Form status")} className="mb-5 flex gap-2 text-sm">
         <Link
           href={`/app/${workspaceSlug}/forms`}
           aria-current={!archived ? "page" : undefined}
           className={`rounded-md px-3 py-2 ${!archived ? "bg-slate-200 font-semibold" : "hover:bg-slate-100"}`}
         >
-          Active
+          {t("Active")}
         </Link>
         <Link
           href={`/app/${workspaceSlug}/forms?archived=1`}
           aria-current={archived ? "page" : undefined}
           className={`rounded-md px-3 py-2 ${archived ? "bg-slate-200 font-semibold" : "hover:bg-slate-100"}`}
         >
-          Archived
+          {t("Archived")}
         </Link>
       </nav>
       {forms.length === 0 ? (
         <EmptyState
-          title={archived ? "No archived forms" : "No forms yet"}
+          title={archived ? t("No archived forms") : t("No forms yet")}
           description={
             archived
-              ? "Archived forms can be restored here or permanently deleted by a workspace owner."
-              : "Create a schema draft, add fields, preview it, and publish the first version."
+              ? t(
+                  "Archived forms can be restored here or permanently deleted by a workspace owner.",
+                )
+              : t(
+                  "Create a schema draft, add fields, preview it, and publish the first version.",
+                )
           }
           action={
             archived ? undefined : (
@@ -107,7 +115,7 @@ export default async function FormsPage({
                   <Badge
                     tone={form.status === "published" ? "success" : "neutral"}
                   >
-                    {form.status}
+                    {t(form.status)}
                   </Badge>
                   {!archived ? (
                     <LocalDateTime
@@ -120,25 +128,25 @@ export default async function FormsPage({
                   <dl className="flex w-full flex-wrap gap-x-6 gap-y-2 text-xs text-slate-500 sm:w-auto">
                     <div>
                       <dt className="mb-1 font-medium text-slate-600">
-                        Archived
+                        {t("Archived")}
                       </dt>
                       <dd>
                         {form.archivedAt ? (
                           <LocalDateTime value={form.archivedAt} />
                         ) : (
-                          "Not recorded"
+                          t("Not recorded")
                         )}
                       </dd>
                     </div>
                     <div>
                       <dt className="mb-1 font-medium text-slate-600">
-                        Last saved
+                        {t("Last saved")}
                       </dt>
                       <dd>
                         {form.lastSavedAt ? (
                           <LocalDateTime value={form.lastSavedAt} />
                         ) : (
-                          "Not recorded"
+                          t("Not recorded")
                         )}
                       </dd>
                     </div>

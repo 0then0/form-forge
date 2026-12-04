@@ -19,7 +19,7 @@ describe("LocalDateTime", () => {
     render(<LocalDateTime value="2026-08-15T18:30:00.000Z" />);
 
     expect(await screen.findByText("Aug 15, 2026, 9:30 PM")).toBeVisible();
-    expect(formatter).toHaveBeenCalledWith(undefined, {
+    expect(formatter).toHaveBeenCalledWith("en", {
       dateStyle: "medium",
       timeStyle: "short",
     });

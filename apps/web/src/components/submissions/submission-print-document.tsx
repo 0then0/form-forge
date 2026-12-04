@@ -1,3 +1,4 @@
+import { getUiTranslation } from "@/lib/i18n/server";
 import type {
   FormSchemaV1,
   NormalizedSubmissionValue,
@@ -5,7 +6,7 @@ import type {
 
 import { formatUtcDateTime } from "@/lib/date-time";
 
-export const SubmissionPrintDocument = ({
+export const SubmissionPrintDocument = async ({
   schema,
   submission: { createdAt, id, receivedValues, versionNumber },
 }: {
@@ -17,6 +18,7 @@ export const SubmissionPrintDocument = ({
     versionNumber: number;
   };
 }) => {
+  const { t } = await getUiTranslation();
   const answeredFields = schema.fields.filter((field) =>
     Object.hasOwn(receivedValues, field.key),
   );
@@ -33,15 +35,15 @@ export const SubmissionPrintDocument = ({
           {schema.title}
         </h1>
         <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
-          <dt className="font-medium">Published version</dt>
+          <dt className="font-medium">{t("Published version")}</dt>
           <dd>{versionNumber}</dd>
-          <dt className="font-medium">Submitted at</dt>
+          <dt className="font-medium">{t("Submitted at")}</dt>
           <dd>
             <time dateTime={createdAt.toISOString()}>
               {formatUtcDateTime(createdAt)}
             </time>
           </dd>
-          <dt className="font-medium">Submission ID</dt>
+          <dt className="font-medium">{t("Submission ID")}</dt>
           <dd>{id}</dd>
         </dl>
       </header>
@@ -51,10 +53,10 @@ export const SubmissionPrintDocument = ({
           className="mb-2 break-after-avoid text-lg font-semibold"
           id="submission-print-answers"
         >
-          Answers
+          {t("Answers")}
         </h2>
         {answeredFields.length === 0 ? (
-          <p>No answers were submitted.</p>
+          <p>{t("No answers were submitted.")}</p>
         ) : (
           <dl className="space-y-3">
             {answeredFields.map((field) => {

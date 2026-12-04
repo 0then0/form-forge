@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import type { FormSchemaV1 } from "@form-forge/form-schema";
 import {
   Alert,
@@ -52,6 +53,7 @@ export const VersionHistory = ({
   versions: Version[];
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const [error, setError] = useState<string>();
   const [inspectedId, setInspectedId] = useState<string>();
   const [restoringId, setRestoringId] = useState<string>();
@@ -70,7 +72,7 @@ export const VersionHistory = ({
       const nextCursorHeader = response.headers.get("X-Next-Cursor");
       const olderVersions = await readApiData<Version[]>(
         response,
-        "Could not load older versions",
+        t("Could not load older versions"),
       );
       setItems((current) => {
         const knownIds = new Set(current.map((version) => version.id));
@@ -83,8 +85,8 @@ export const VersionHistory = ({
     } catch (caught) {
       setError(
         caught instanceof Error
-          ? caught.message
-          : "Could not load older versions",
+          ? t(caught.message)
+          : t("Could not load older versions"),
       );
     } finally {
       setLoadingOlder(false);
@@ -94,7 +96,9 @@ export const VersionHistory = ({
   const restore = async (version: Version) => {
     if (
       !window.confirm(
-        `Replace the current draft with version ${version.versionNumber}?`,
+        t("Replace the current draft with version {number}?", {
+          number: version.versionNumber,
+        }),
       )
     )
       return;
@@ -114,7 +118,7 @@ export const VersionHistory = ({
         draftRevision: string;
         draftSchema: FormSchemaV1;
         versionNumber: number;
-      }>(response, "Could not restore version");
+      }>(response, t("Could not restore version"));
       onRestore(
         restored.draftSchema,
         restored.versionNumber,
@@ -122,7 +126,9 @@ export const VersionHistory = ({
       );
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not restore version",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Could not restore version"),
       );
     } finally {
       setRestoringId(undefined);
@@ -133,16 +139,19 @@ export const VersionHistory = ({
   return (
     <Card>
       <div className="border-b border-slate-100 px-5 py-4">
-        <h2 className="font-semibold">Version history</h2>
+        <h2 className="font-semibold">{t("Version history")}</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Published versions are immutable. Restoring creates editable draft
-          content.
+          {t(
+            "Published versions are immutable. Restoring creates editable draft content.",
+          )}
         </p>
       </div>
       <CardContent>
         {error && !inspectedId ? <Alert className="mb-3">{error}</Alert> : null}
         {items.length === 0 ? (
-          <p className="text-sm text-slate-600">No published versions yet.</p>
+          <p className="text-sm text-slate-600">
+            {t("No published versions yet.")}
+          </p>
         ) : (
           <ol className="space-y-3">
             {items.map((version) => {
@@ -155,7 +164,9 @@ export const VersionHistory = ({
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <div className="font-medium">
-                        Version {version.versionNumber}
+                        {t("Version {number}", {
+                          number: version.versionNumber,
+                        })}
                       </div>
                       <LocalDateTime
                         className="text-xs text-slate-500"
@@ -170,21 +181,34 @@ export const VersionHistory = ({
                     >
                       <DialogTrigger asChild>
                         <Button size="sm" variant="secondary">
-                          Inspect
+                          {t("Inspect")}
                         </Button>
                       </DialogTrigger>
-                      <DialogContent variant="panel">
+                      <DialogContent
+                        closeLabel={t("Close dialog")}
+                        variant="panel"
+                      >
                         <div className="shrink-0 border-b border-slate-200 px-6 py-5 pr-12">
                           <DialogTitle>
-                            Version {version.versionNumber}
+                            {t("Version {number}", {
+                              number: version.versionNumber,
+                            })}
                           </DialogTitle>
                           <DialogDescription>
-                            Changes in the current draft compared with this
-                            version: {diff.added} added, {diff.changed} changed,{" "}
-                            {diff.removed} removed fields.
-                            {diff.orderChanged ? " Field order changed." : ""}
+                            {t(
+                              "Changes in the current draft compared with this version:",
+                            )}{" "}
+                            {t(
+                              "{added} added, {changed} changed, {removed} removed fields.",
+                              {
+                                added: diff.added,
+                                changed: diff.changed,
+                                removed: diff.removed,
+                              },
+                            )}{" "}
+                            {diff.orderChanged ? t("Field order changed.") : ""}
                             {diff.formSettingsChanged
-                              ? " Form settings changed."
+                              ? t("Form settings changed.")
                               : ""}
                           </DialogDescription>
                         </div>
@@ -198,7 +222,7 @@ export const VersionHistory = ({
                           {error ? <Alert>{error}</Alert> : null}
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <p className="text-sm text-slate-500">
-                              Restore this version as an editable draft.
+                              {t("Restore this version as an editable draft.")}
                             </p>
                             <Button
                               disabled={!canEdit || restoringId !== undefined}
@@ -207,8 +231,8 @@ export const VersionHistory = ({
                             >
                               <RotateCcw className="size-4" />
                               {restoringId === version.id
-                                ? "Restoring…"
-                                : "Use as draft"}
+                                ? t("Restoring…")
+                                : t("Use as draft")}
                             </Button>
                           </div>
                         </div>
@@ -227,7 +251,7 @@ export const VersionHistory = ({
             variant="secondary"
             onClick={() => void loadOlder()}
           >
-            {loadingOlder ? "Loading…" : "Load older versions"}
+            {loadingOlder ? t("Loading…") : t("Load older versions")}
           </Button>
         ) : null}
       </CardContent>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import type { FormField } from "@form-forge/form-schema";
 import { Input, Label } from "@form-forge/ui";
 
@@ -14,11 +15,14 @@ export const FieldValidation = ({
   index: number;
   update: (field: FormField) => void;
 }) => {
+  const { t } = useUiTranslation();
   if (field.type === "shortText" || field.type === "longText") {
     return (
       <>
         <div className="space-y-2">
-          <Label htmlFor={`field-${index}-min-length`}>Minimum length</Label>
+          <Label htmlFor={`field-${index}-min-length`}>
+            {t("Minimum length")}
+          </Label>
           <Input
             id={`field-${index}-min-length`}
             disabled={!canEdit}
@@ -40,7 +44,9 @@ export const FieldValidation = ({
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`field-${index}-max-length`}>Maximum length</Label>
+          <Label htmlFor={`field-${index}-max-length`}>
+            {t("Maximum length")}
+          </Label>
           <Input
             id={`field-${index}-max-length`}
             disabled={!canEdit}
@@ -71,7 +77,7 @@ export const FieldValidation = ({
     <>
       <div className="space-y-2">
         <Label htmlFor={`field-${index}-minimum`}>
-          {isNumber ? "Minimum" : "Earliest date"}
+          {isNumber ? t("Minimum") : t("Earliest date")}
         </Label>
         <Input
           id={`field-${index}-minimum`}
@@ -98,7 +104,7 @@ export const FieldValidation = ({
       </div>
       <div className="space-y-2">
         <Label htmlFor={`field-${index}-maximum`}>
-          {isNumber ? "Maximum" : "Latest date"}
+          {isNumber ? t("Maximum") : t("Latest date")}
         </Label>
         <Input
           id={`field-${index}-maximum`}

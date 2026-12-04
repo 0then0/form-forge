@@ -4,9 +4,9 @@
 
 ## Requirements
 
-- Node.js 22 (22.22.2 or newer), 24 (24.15.0 or newer), or 26 and newer, as specified in `package.json`.
+- Node.js 22 (at least 22.22.2), 24 (at least 24.15.0), or 26 (at least 26.0.0), as specified in `package.json`.
 - pnpm 12.17.0, as pinned in `package.json`.
-- PostgreSQL. The Docker example below uses PostgreSQL 16.
+- PostgreSQL 15 through 19. The Docker example below uses PostgreSQL 16.
 - A GitHub OAuth application for signing in.
 - OpenSSL, to generate secrets.
 

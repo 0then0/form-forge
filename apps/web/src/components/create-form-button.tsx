@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Button,
   Dialog,
@@ -23,6 +24,7 @@ export const CreateFormButton = ({
   disabled: boolean;
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -44,14 +46,16 @@ export const CreateFormButton = ({
       );
       const created = await readApiData<{ id: string }>(
         response,
-        "Could not create the form",
+        t("Could not create the form"),
       );
       setOpen(false);
       router.push(`/app/${workspaceSlug}/forms/${created.id}`);
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not create the form",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Could not create the form"),
       );
     } finally {
       setPending(false);
@@ -62,20 +66,20 @@ export const CreateFormButton = ({
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button disabled={disabled}>
-          <Plus className="size-4" /> New form
+          <Plus className="size-4" /> {t("New form")}
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>Create a form</DialogTitle>
+      <DialogContent closeLabel={t("Close dialog")}>
+        <DialogTitle>{t("Create a form")}</DialogTitle>
         <DialogDescription>
-          Start with an empty draft and add fields in the schema editor.
+          {t("Start with an empty draft and add fields in the schema editor.")}
         </DialogDescription>
         <form
           className="mt-6 space-y-4"
           onSubmit={(event) => void submit(event)}
         >
           <div className="space-y-2">
-            <Label htmlFor="form-name">Name</Label>
+            <Label htmlFor="form-name">{t("Name")}</Label>
             <Input
               id="form-name"
               maxLength={160}
@@ -91,10 +95,10 @@ export const CreateFormButton = ({
           )}
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setOpen(false)}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" disabled={pending || name.trim() === ""}>
-              {pending ? "Creating…" : "Create form"}
+              {pending ? t("Creating…") : t("Create form")}
             </Button>
           </div>
         </form>

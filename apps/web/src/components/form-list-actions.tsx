@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   Button,
   Dialog,
@@ -32,6 +33,7 @@ export const FormListActions = ({
   canEdit: boolean;
   canDelete: boolean;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
@@ -42,8 +44,11 @@ export const FormListActions = ({
       action !== "permanent" &&
       !window.confirm(
         action === "publish"
-          ? `Publish the saved draft of “${form.name}”?`
-          : `Restore “${form.name}”? Previously published forms will accept submissions again.`,
+          ? t("Publish the saved draft of “{name}”?", { name: form.name })
+          : t(
+              "Restore “{name}”? Previously published forms will accept submissions again.",
+              { name: form.name },
+            ),
       )
     )
       return;
@@ -66,12 +71,14 @@ export const FormListActions = ({
               }),
         },
       );
-      await readApiData(response, "Could not update the form");
+      await readApiData(response, t("Could not update the form"));
       setDeleting(false);
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error ? caught.message : "Could not update the form",
+        caught instanceof Error
+          ? t(caught.message)
+          : t("Could not update the form"),
       );
     } finally {
       setPending(false);
@@ -87,7 +94,7 @@ export const FormListActions = ({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <ExternalLink className="size-4" /> View
+              <ExternalLink className="size-4" /> {t("View")}
             </Link>
           </Button>
         ) : form.status === "draft" ? (
@@ -98,13 +105,13 @@ export const FormListActions = ({
             onClick={() => void mutate("publish")}
           >
             <Send className="size-4" />
-            {pending ? "Publishing…" : "Publish"}
+            {pending ? t("Publishing…") : t("Publish")}
           </Button>
         ) : (
           <>
             <Button asChild variant="secondary" size="sm">
               <Link href={`/app/${workspaceSlug}/forms/${form.id}`}>
-                <Eye className="size-4" /> View
+                <Eye className="size-4" /> {t("View")}
               </Link>
             </Button>
             <Button
@@ -114,7 +121,7 @@ export const FormListActions = ({
               onClick={() => void mutate("restore")}
             >
               <RotateCcw className="size-4" />
-              {pending ? "Restoring…" : "Restore"}
+              {pending ? t("Restoring…") : t("Restore")}
             </Button>
             {canDelete ? (
               <Button
@@ -126,7 +133,8 @@ export const FormListActions = ({
                   setDeleting(true);
                 }}
               >
-                <Trash2 className="size-4 text-red-600" /> Delete permanently
+                <Trash2 className="size-4 text-red-600" />{" "}
+                {t("Delete permanently")}
               </Button>
             ) : null}
           </>
@@ -146,11 +154,13 @@ export const FormListActions = ({
           }
         }}
       >
-        <DialogContent>
-          <DialogTitle>Delete form permanently?</DialogTitle>
+        <DialogContent closeLabel={t("Close dialog")}>
+          <DialogTitle>{t("Delete form permanently?")}</DialogTitle>
           <DialogDescription>
-            This permanently deletes “{form.name}”, all submissions, versions,
-            webhook endpoints and delivery history. This cannot be undone.
+            {t(
+              "This permanently deletes “{name}”, all submissions, versions, webhook endpoints and delivery history. This cannot be undone.",
+              { name: form.name },
+            )}
           </DialogDescription>
           <form
             className="mt-5 space-y-4"
@@ -161,7 +171,7 @@ export const FormListActions = ({
           >
             <div className="space-y-2">
               <Label htmlFor={`delete-${form.id}`}>
-                Type the form name to confirm
+                {t("Type the form name to confirm")}
               </Label>
               <Input
                 id={`delete-${form.id}`}
@@ -181,14 +191,14 @@ export const FormListActions = ({
                 disabled={pending}
                 onClick={() => setDeleting(false)}
               >
-                Cancel
+                {t("Cancel")}
               </Button>
               <Button
                 type="submit"
                 variant="danger"
                 disabled={pending || confirmation !== form.name}
               >
-                {pending ? "Deleting…" : "Delete permanently"}
+                {pending ? t("Deleting…") : t("Delete permanently")}
               </Button>
             </div>
           </form>

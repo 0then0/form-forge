@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import {
   MAX_SELECT_OPTION_VALUE_LENGTH,
   type FormSchemaV1,
@@ -17,6 +18,7 @@ export const SelectOptionsEditor = ({
   form: UseFormReturn<FormSchemaV1>;
   index: number;
 }) => {
+  const { t } = useUiTranslation();
   const name = `fields.${index}.options` as const;
   const { fields, append, remove, move } = useFieldArray({
     control: form.control,
@@ -27,24 +29,25 @@ export const SelectOptionsEditor = ({
   const allowPrefill = useWatch({ control: form.control, name: prefillName });
   const errors = options.map((option) =>
     !option.label.trim() || !option.value.trim()
-      ? "Enter a label and value for every option."
+      ? t("Enter a label and value for every option.")
       : options.filter((item) => item.value === option.value).length > 1
-        ? "Each option must have a unique value."
+        ? t("Each option must have a unique value.")
         : undefined,
   );
   return (
     <fieldset className="space-y-3 sm:col-span-2" disabled={!canEdit}>
-      <legend className="text-sm font-medium">Options</legend>
+      <legend className="text-sm font-medium">{t("Options")}</legend>
       <p className="text-xs text-slate-500">
-        Labels appear in the form. Values are saved in submissions and sent to
-        webhooks.
+        {t(
+          "Labels appear in the form. Values are saved in submissions and sent to webhooks.",
+        )}
       </p>
       {fields.map((option, optionIndex) => (
         <div key={option.id} className="space-y-1">
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-32 flex-1 space-y-1">
               <Label htmlFor={`${name}-${optionIndex}-label`}>
-                Option {optionIndex + 1} label
+                {t("Option {number} label", { number: optionIndex + 1 })}
               </Label>
               <Input
                 id={`${name}-${optionIndex}-label`}
@@ -55,7 +58,7 @@ export const SelectOptionsEditor = ({
             </div>
             <div className="min-w-32 flex-1 space-y-1">
               <Label htmlFor={`${name}-${optionIndex}-value`}>
-                Option {optionIndex + 1} value
+                {t("Option {number} value", { number: optionIndex + 1 })}
               </Label>
               <Input
                 id={`${name}-${optionIndex}-value`}
@@ -67,7 +70,9 @@ export const SelectOptionsEditor = ({
             <Button
               size="icon"
               variant="ghost"
-              aria-label={`Move option ${optionIndex + 1} up`}
+              aria-label={t("Move option {number} up", {
+                number: optionIndex + 1,
+              })}
               disabled={!canEdit || optionIndex === 0}
               onClick={() => move(optionIndex, optionIndex - 1)}
             >
@@ -76,7 +81,9 @@ export const SelectOptionsEditor = ({
             <Button
               size="icon"
               variant="ghost"
-              aria-label={`Move option ${optionIndex + 1} down`}
+              aria-label={t("Move option {number} down", {
+                number: optionIndex + 1,
+              })}
               disabled={!canEdit || optionIndex === fields.length - 1}
               onClick={() => move(optionIndex, optionIndex + 1)}
             >
@@ -85,7 +92,9 @@ export const SelectOptionsEditor = ({
             <Button
               size="icon"
               variant="ghost"
-              aria-label={`Remove option ${optionIndex + 1}`}
+              aria-label={t("Remove option {number}", {
+                number: optionIndex + 1,
+              })}
               disabled={!canEdit}
               onClick={() => remove(optionIndex)}
             >
@@ -101,7 +110,7 @@ export const SelectOptionsEditor = ({
       ))}
       {fields.length === 0 ? (
         <p role="alert" className="text-xs text-red-700">
-          Add at least one option.
+          {t("Add at least one option.")}
         </p>
       ) : null}
       <Button
@@ -112,10 +121,13 @@ export const SelectOptionsEditor = ({
           let next = fields.length + 1;
           while (options.some((option) => option.value === `option_${next}`))
             next++;
-          append({ label: `Option ${next}`, value: `option_${next}` });
+          append({
+            label: t("Option {number}", { number: next }),
+            value: `option_${next}`,
+          });
         }}
       >
-        <Plus className="size-4" /> Add option
+        <Plus className="size-4" /> {t("Add option")}
       </Button>
       <div className="space-y-1">
         <label className="flex items-center gap-2 text-sm font-medium">
@@ -129,11 +141,12 @@ export const SelectOptionsEditor = ({
               })
             }
           />
-          Allow prefilling from a link
+          {t("Allow prefilling from a link")}
         </label>
         <p id={`${name}-prefill-help`} className="text-xs text-slate-500">
-          Use public option values such as meeting names. The field must be
-          visible when the form opens.
+          {t(
+            "Use public option values such as meeting names. The field must be visible when the form opens.",
+          )}
         </p>
       </div>
     </fieldset>

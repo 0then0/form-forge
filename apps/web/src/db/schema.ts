@@ -150,6 +150,7 @@ export const forms = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     collectMetadata: boolean("collect_metadata").default(false).notNull(),
     paused: boolean("paused").default(false).notNull(),
+    opensAt: timestamp("opens_at", { withTimezone: true }),
     closesAt: timestamp("closes_at", { withTimezone: true }),
     maxAccepted: integer("max_accepted"),
     acceptedCount: integer("accepted_count").default(0).notNull(),
@@ -169,6 +170,10 @@ export const forms = pgTable(
       sql`${table.maxAccepted} is null or ${table.maxAccepted} > 0`,
     ),
     check("forms_accepted_count_check", sql`${table.acceptedCount} >= 0`),
+    check(
+      "forms_intake_window_check",
+      sql`${table.opensAt} is null or ${table.closesAt} is null or ${table.opensAt} < ${table.closesAt}`,
+    ),
   ],
 );
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { formSchemaV1Schema, type FormSchemaV1 } from "@form-forge/form-schema";
 import { Alert, Card, CardContent } from "@form-forge/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -89,6 +90,7 @@ export const SchemaEditor = ({
   versions: Version[];
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [draftRevision, setDraftRevision] = useState(initialDraftRevision);
@@ -137,7 +139,7 @@ export const SchemaEditor = ({
         ? fieldPath.slice("schema.".length)
         : fieldPath;
       setError(path(editorPath), {
-        message: messages.join(". "),
+        message: messages.map((message) => t(message)).join(". "),
         type: "server",
       });
     }
@@ -168,7 +170,7 @@ export const SchemaEditor = ({
         schemaFingerprint(form.getValues()) !==
           schemaFingerprint(saved.draftSchema),
       );
-      setNotice("Draft saved");
+      setNotice(t("Draft saved"));
       void queryClient.invalidateQueries({
         queryKey: ["forms", workspaceSlug],
       });
@@ -202,7 +204,9 @@ export const SchemaEditor = ({
         schemaFingerprint(form.getValues()) !==
           schemaFingerprint(publishedSchema),
       );
-      setNotice(`Version ${version.versionNumber} published`);
+      setNotice(
+        t("Version {number} published", { number: version.versionNumber }),
+      );
       void queryClient.invalidateQueries({
         queryKey: ["forms", workspaceSlug],
       });
@@ -215,7 +219,9 @@ export const SchemaEditor = ({
   const publish = handleSubmit((value) => {
     if (
       window.confirm(
-        "Publish this draft as a new immutable version? Existing submissions will keep their original version.",
+        t(
+          "Publish this draft as a new immutable version? Existing submissions will keep their original version.",
+        ),
       )
     ) {
       publishMutation.mutate(value);
@@ -269,7 +275,7 @@ export const SchemaEditor = ({
 
       {mutationError ? (
         <Alert className="mb-5">
-          {mutationError.message}
+          {t(mutationError.message)}
           {mutationError instanceof ClientApiError &&
           mutationError.fieldErrors ? (
             <ul className="mt-2 list-disc pl-5">
@@ -277,7 +283,8 @@ export const SchemaEditor = ({
                 ([fieldPath, messages]) =>
                   messages.map((message) => (
                     <li key={`${fieldPath}-${message}`}>
-                      {fieldPath === "_root" ? "schema" : fieldPath}: {message}
+                      {fieldPath === "_root" ? "schema" : fieldPath}:{" "}
+                      {t(message)}
                     </li>
                   )),
               )}
@@ -317,7 +324,11 @@ export const SchemaEditor = ({
             setLastSavedSchemaFingerprint(schemaFingerprint(restoredSchema));
             reset(restoredSchema);
             setHasUnsavedChanges(false);
-            setNotice(`Version ${versionNumber} restored as draft`);
+            setNotice(
+              t("Version {number} restored as draft", {
+                number: versionNumber,
+              }),
+            );
             router.refresh();
           }}
         />
@@ -369,6 +380,7 @@ const EditorSidebar = ({
   versions: Version[];
   workspaceSlug: string;
 }) => {
+  const { t } = useUiTranslation();
   const schema = useWatch({
     control: form.control,
     compute: (value) => value,
@@ -380,7 +392,7 @@ const EditorSidebar = ({
 
   return (
     <aside
-      aria-label="Form preview and settings"
+      aria-label={t("Form preview and settings")}
       className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:self-start xl:overflow-y-auto xl:overscroll-contain xl:pr-2"
     >
       <div className="space-y-5">
@@ -391,16 +403,22 @@ const EditorSidebar = ({
             schema={publishedVersion.schema}
           />
         ) : null}
-        <PreviewErrorBoundary resetKey={serializedSchema}>
+        <PreviewErrorBoundary
+          message={t(
+            "The preview could not render this draft. Your editor changes are still available.",
+          )}
+          resetKey={serializedSchema}
+        >
           <SchemaPreview result={parsedSchema} draft={deferredSchema} />
         </PreviewErrorBoundary>
         {published ? (
           <Card>
             <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="font-semibold">Embed</h2>
+              <h2 className="font-semibold">{t("Embed")}</h2>
               <p className="mt-1 text-sm text-slate-600">
-                Iframe with automatic height. The script emits ready and
-                submitted events without response values.
+                {t(
+                  "Iframe with automatic height. The script emits ready and submitted events without response values.",
+                )}
               </p>
             </div>
             <CardContent>
@@ -408,9 +426,9 @@ const EditorSidebar = ({
                 {`<iframe data-form-forge src="${publicBaseUrl}/f/${publicSlug}?embed=1" title="${escapeHtmlAttribute(deferredSchema.title)}" loading="lazy" width="100%" height="640"></iframe>\n<script src="${publicBaseUrl}/embed.js" defer></script>`}
               </code>
               <p className="mt-3 text-sm text-slate-600">
-                For a fixed-height iframe, omit data-form-forge and the script.
-                Forms remain public; embedding and message-origin checks do not
-                restrict direct API requests.
+                {t(
+                  "For a fixed-height iframe, omit data-form-forge and the script. Forms remain public; embedding and message-origin checks do not restrict direct API requests.",
+                )}
               </p>
             </CardContent>
           </Card>
@@ -429,10 +447,11 @@ const EditorSidebar = ({
         />
         <Card>
           <CardContent>
-            <h2 className="font-semibold">Danger zone</h2>
+            <h2 className="font-semibold">{t("Danger zone")}</h2>
             <p className="mt-1 mb-4 text-sm text-slate-600">
-              Archiving disables the hosted form without deleting submissions or
-              versions.
+              {t(
+                "Archiving disables the hosted form without deleting submissions or versions.",
+              )}
             </p>
             <ArchiveFormButton
               disabled={!canEdit || restoring}

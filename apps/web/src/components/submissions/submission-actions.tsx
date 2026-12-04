@@ -1,5 +1,6 @@
 "use client";
 
+import { useUiTranslation } from "@/lib/i18n/client";
 import { Alert, Button, Input, Label } from "@form-forge/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -19,6 +20,7 @@ export const SubmissionActions = ({
   canEdit: boolean;
   canDelete: boolean;
 }) => {
+  const { t } = useUiTranslation();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -46,8 +48,8 @@ export const SubmissionActions = ({
           },
         ),
         deleting
-          ? "Could not delete response"
-          : "Could not change processing status",
+          ? t("Could not delete response")
+          : t("Could not change processing status"),
       );
       await queryClient.invalidateQueries({
         queryKey: ["submissions", workspaceSlug],
@@ -55,7 +57,9 @@ export const SubmissionActions = ({
       if (deleting) router.push(`/app/${workspaceSlug}/submissions`);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The request failed");
+      setError(
+        caught instanceof Error ? t(caught.message) : t("The request failed"),
+      );
     } finally {
       setPending(false);
     }
@@ -64,7 +68,9 @@ export const SubmissionActions = ({
     <div className="mt-4 space-y-3">
       <p className="text-sm">
         Processing:{" "}
-        <strong>{processingStatus === "new" ? "New" : "Processed"}</strong>
+        <strong>
+          {processingStatus === "new" ? t("New") : t("Processed")}
+        </strong>
       </p>
       <div className="flex flex-wrap gap-3">
         {canEdit ? (
@@ -73,7 +79,9 @@ export const SubmissionActions = ({
             variant="secondary"
             onClick={() => void mutate(false)}
           >
-            Mark as {processingStatus === "new" ? "processed" : "new"}
+            {t(
+              processingStatus === "new" ? "Mark as processed" : "Mark as new",
+            )}
           </Button>
         ) : null}
         {canDelete ? (
@@ -82,21 +90,19 @@ export const SubmissionActions = ({
             disabled={pending}
             onClick={() => setConfirming((value) => !value)}
           >
-            Delete response
+            {t("Delete response")}
           </Button>
         ) : null}
       </div>
       {confirming ? (
         <div className="max-w-xl space-y-3 rounded border border-red-200 p-4">
           <p className="text-sm">
-            Permanently deletes this response, delivery history and queued work.
-            Backup copies and data already received by external systems must be
-            deleted separately. Consumed quotas and form places are not
-            returned. The idempotency key stays blocked for 30 days using only a
-            keyed hash.
+            {t(
+              "Permanently deletes this response, delivery history and queued work. Backup copies and data already received by external systems must be deleted separately. Consumed quotas and form places are not returned. The idempotency key stays blocked for 30 days using only a keyed hash.",
+            )}
           </p>
           <Label htmlFor="delete-response-confirmation">
-            Type submission ID {submissionId} to confirm
+            {t("Type submission ID {id} to confirm", { id: submissionId })}
           </Label>
           <Input
             id="delete-response-confirmation"
@@ -109,14 +115,14 @@ export const SubmissionActions = ({
             disabled={pending || confirmation !== submissionId}
             onClick={() => void mutate(true)}
           >
-            {pending ? "Deleting…" : "Permanently delete response"}
+            {pending ? t("Deleting…") : t("Permanently delete response")}
           </Button>
           <Button
             variant="secondary"
             disabled={pending}
             onClick={() => setConfirming(false)}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
         </div>
       ) : null}

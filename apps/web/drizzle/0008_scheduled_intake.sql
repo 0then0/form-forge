@@ -1,0 +1,2 @@
+ALTER TABLE "forms" ADD COLUMN "opens_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "forms" ADD CONSTRAINT "forms_intake_window_check" CHECK ("forms"."opens_at" is null or "forms"."closes_at" is null or "forms"."opens_at" < "forms"."closes_at");

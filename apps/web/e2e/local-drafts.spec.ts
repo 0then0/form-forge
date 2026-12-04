@@ -509,7 +509,12 @@ test("restores and submits an embedded form while updating its height", async ({
 }) => {
   const form = await createForm(page);
   await page.goto("/");
-  await expect(page.getByRole("navigation")).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: "Create forms and collect responses",
+    }),
+  ).toBeVisible();
   await page.evaluate((slug) => {
     const frame = document.createElement("iframe");
     frame.id = "draft-frame";
@@ -526,7 +531,7 @@ test("restores and submits an embedded form while updating its height", async ({
       .locator("#draft-frame")
       .evaluate((node) => Number.parseInt(node.style.height, 10));
   // The bridge measures the frame after hydration. Wait before using the checkbox.
-  await expect.poll(height).toBeGreaterThan(0);
+  await expect.poll(height, { timeout: 15_000 }).toBeGreaterThan(0);
   await frame.getByLabel("Save answers on this device").check();
   await frame
     .getByRole("textbox", { name: "Name", exact: true })

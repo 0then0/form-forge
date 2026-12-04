@@ -1,3 +1,4 @@
+import { getUiTranslation } from "@/lib/i18n/server";
 import { Badge } from "@form-forge/ui";
 import { FileText, Inbox, Settings, Webhook } from "lucide-react";
 import Link from "next/link";
@@ -24,6 +25,7 @@ export default async function WorkspaceLayout({
   children: ReactNode;
   params: Promise<{ workspaceSlug: string }>;
 }) {
+  const { t } = await getUiTranslation();
   const { workspaceSlug } = await params;
   const workspace = await requireWorkspace(workspaceSlug);
   const workspaces = await listUserWorkspaces(workspace.user.id);
@@ -43,10 +45,10 @@ export default async function WorkspaceLayout({
           <div className="min-w-0 max-w-xs flex-1">
             <div className="mb-0.5 flex items-center gap-2">
               <p className="text-[10px] font-medium tracking-wide text-slate-500 uppercase">
-                Workspace
+                {t("Workspace")}
               </p>
               <Badge className="hidden shrink-0 px-1.5 py-0 text-[10px] sm:inline-flex">
-                {workspace.role}
+                {t(workspace.role)}
               </Badge>
             </div>
             <WorkspaceSwitcher
@@ -58,7 +60,7 @@ export default async function WorkspaceLayout({
             <ThemeToggle />
             <Link
               href="/account"
-              aria-label="Account and sign-in methods"
+              aria-label={t("Account and sign-in methods")}
               className="flex min-w-0 items-center gap-2 rounded-md p-1 hover:bg-slate-50"
             >
               <span
@@ -71,10 +73,10 @@ export default async function WorkspaceLayout({
               </span>
               <span className="hidden min-w-0 lg:block">
                 <span className="block text-[10px] font-medium tracking-wide text-slate-500 uppercase">
-                  Account
+                  {t("Account")}
                 </span>
                 <span className="block max-w-40 truncate text-sm font-medium">
-                  {workspace.user.name || "My account"}
+                  {workspace.user.name || t("My account")}
                 </span>
               </span>
             </Link>
@@ -85,7 +87,7 @@ export default async function WorkspaceLayout({
       <div className="workspace-layout-body mx-auto grid max-w-screen-2xl grid-cols-1 md:grid-cols-[220px_1fr]">
         <aside className="border-b border-slate-200 bg-white p-3 md:min-h-[calc(100vh-4rem)] md:border-r md:border-b-0">
           <nav
-            aria-label="Workspace"
+            aria-label={t("Workspace")}
             className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible"
           >
             {navigation.map((item) => (
@@ -95,7 +97,7 @@ export default async function WorkspaceLayout({
                 className="flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
               >
                 <item.icon className="size-4" />
-                <span>{item.label}</span>
+                <span>{t(item.label)}</span>
               </Link>
             ))}
           </nav>

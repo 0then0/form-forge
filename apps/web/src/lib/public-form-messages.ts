@@ -3,9 +3,11 @@ import {
   type FormLanguage,
 } from "@form-forge/form-schema";
 import { defaultThemeLabels } from "./theme";
+import { publicFormTranslations } from "./public-form-translations";
 
 const english = {
   closed: "This form is no longer accepting responses.",
+  opens: (date: string) => `Responses open on ${date}.`,
   unavailable: "This form is unavailable.",
   rateLimited: "Too many submissions. Please try again later.",
   retryFailed: "Retry failed. Please try again.",
@@ -75,10 +77,14 @@ const english = {
     "Your response was sent, but its local copy could not be removed. Remove saved site data on this device when storage becomes available.",
 };
 
-const messages: Record<FormLanguage, typeof english> = {
+export type PublicFormMessages = typeof english;
+
+const messages: Record<FormLanguage, PublicFormMessages> = {
+  ...publicFormTranslations,
   en: english,
   ru: {
     closed: "Эта форма больше не принимает ответы.",
+    opens: (date) => `Приём ответов начнётся ${date}.`,
     unavailable: "Эта форма недоступна.",
     rateLimited: "Слишком много попыток отправки. Повторите позже.",
     retryFailed: "Не удалось повторить отправку. Попробуйте ещё раз.",
@@ -157,3 +163,26 @@ const messages: Record<FormLanguage, typeof english> = {
 export const getPublicFormMessages = (
   language: FormLanguage = DEFAULT_FORM_LANGUAGE,
 ) => messages[language];
+
+export const formatIntakeOpening = (
+  opensAt: string,
+  language: FormLanguage = DEFAULT_FORM_LANGUAGE,
+) => {
+  const instant = new Date(opensAt);
+  const options: Intl.DateTimeFormatOptions = instant.getUTCMilliseconds()
+    ? {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        second: "numeric",
+        fractionalSecondDigits: 3,
+      }
+    : { dateStyle: "medium", timeStyle: "medium" };
+  const date = new Intl.DateTimeFormat(language, {
+    ...options,
+    timeZone: "UTC",
+  }).format(instant);
+  return getPublicFormMessages(language).opens(`${date} UTC`);
+};

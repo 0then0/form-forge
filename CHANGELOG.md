@@ -7,6 +7,19 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Schedule when a published form starts accepting responses. Its public link
+  and embed show the opening time in UTC until intake opens.
+- Russian, Spanish, German, French, Japanese and Brazilian Portuguese in the
+  application interface. Published forms support the same language choices.
+
+### Changed
+
+- A more compact home page with direct links to the workspace and GitHub.
+- CI covers Node.js 22, 24 and 26 and PostgreSQL 15 through 19. The Node.js 26
+  engine range ends at the next major version.
+
 ## [0.8.0] - 2026-12-01
 
 ### Added
