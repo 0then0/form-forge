@@ -716,23 +716,24 @@ commit;""")
         ]
         assert completed_cron_runs
         report["completedRecoveryCronRuns"] = completed_cron_runs
+        configured_services = json.loads(dc("config", "--format", "json"))["services"]
         report["versions"] = {
             service: run(
                 [
                     "docker",
                     "image",
                     "inspect",
-                    image,
+                    configured_services[container]["image"],
                     "--format",
                     "{{json .RepoDigests}}",
                 ]
             )
-            for service, image in {
-                "node": "node:24.22.0-bookworm-slim",
-                "postgres": "postgres:16.14-bookworm",
-                "redis": "redis:7.4.8-bookworm",
-                "inngest": "inngest/inngest:v1.46.0",
-                "nginx": "nginx:1.30.5-trixie",
+            for service, container in {
+                "node": "receiver",
+                "postgres": "postgres",
+                "redis": "redis",
+                "inngest": "inngest",
+                "nginx": "ingress",
             }.items()
         }
 
