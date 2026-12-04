@@ -716,7 +716,9 @@ commit;""")
         ]
         assert completed_cron_runs
         report["completedRecoveryCronRuns"] = completed_cron_runs
-        configured_services = json.loads(dc("config", "--format", "json"))["services"]
+        configured_services = json.loads(
+            dc("--profile", "fixture", "config", "--format", "json")
+        )["services"]
         report["versions"] = {
             service: run(
                 [
