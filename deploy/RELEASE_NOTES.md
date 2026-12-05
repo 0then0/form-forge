@@ -1,23 +1,20 @@
-# 0.9.0
+# 0.10.0
 
-Organizers can publish and share a form before intake opens. The hosted form
-and its embed show the opening time in UTC in the published form's language.
-The release also refreshes the homepage and adds Russian, Spanish, German,
-French, Japanese and Brazilian Portuguese across the interface.
+Form editors can add a confirmation button with a label and a fixed HTTPS
+address. The button appears after an accepted response on the hosted form and
+in its iframe. Each published version keeps its own button, and templates
+carry the setting.
 
-## Upgrade from 0.8.0
+## Upgrade from 0.9.0
 
 Back up the database and application keys. Follow the
 [installation guide](README.md) to update the source and rebuild the images.
-Apply migration `0008_scheduled_intake` before starting the updated web
-application. It adds a nullable opening time and an intake window constraint.
-Existing forms retain their intake behavior. No new environment variables
-are required.
+This release adds no migrations or environment variables. Installations
+upgrading from an earlier version must apply all pending migrations before
+starting the updated application.
 
-For an application rollback, rebuild from the 0.8.0 source and keep the
-applied migration. The old application does not enforce scheduled opening,
-so pause affected forms before rolling back if their opening time is in the
-future.
+Keep the 0.10.0 application running for any forms with a saved confirmation
+button. The 0.9.0 schema rejects definitions containing that setting.
 
 ## Verification
 

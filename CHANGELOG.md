@@ -7,6 +7,8 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-05
+
 ### Added
 
 - Add an optional HTTPS button to the confirmation shown after a response is
@@ -144,7 +146,8 @@ for maintenance and rollback requirements.
 See the [0.1.0 release notes](https://github.com/0then0/form-forge/releases/tag/v0.1.0)
 for upgrade limitations and the earlier release candidates.
 
-[Unreleased]: https://github.com/0then0/form-forge/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/0then0/form-forge/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/0then0/form-forge/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/0then0/form-forge/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/0then0/form-forge/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/0then0/form-forge/compare/v0.6.0...v0.7.0
