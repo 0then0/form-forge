@@ -7,7 +7,7 @@ import {
   MAX_SHORT_TEXT_LENGTH,
   MAX_SUBMISSION_FIELDS,
 } from "./limits";
-import { isSafeHttpUrl } from "./safe-url";
+import { isSafeHttpUrl, isSafeHttpsUrl } from "./safe-url";
 import { patternLooksSafe } from "./safe-pattern";
 import {
   DEFAULT_FORM_LANGUAGE,
@@ -248,6 +248,20 @@ export const formSchemaV1Schema = z
         submitLabel: z.string().trim().min(1).max(80),
         successTitle: z.string().trim().min(1).max(160),
         successMessage: z.string().trim().min(1).max(1_000),
+        successAction: z
+          .object({
+            label: z.string().trim().min(1).max(120),
+            url: z
+              .string()
+              .trim()
+              .max(2_048)
+              .refine(
+                isSafeHttpsUrl,
+                "Enter a full https:// URL without a username or password.",
+              ),
+          })
+          .strict()
+          .optional(),
       })
       .strict(),
   })

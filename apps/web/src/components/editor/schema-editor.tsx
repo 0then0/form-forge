@@ -105,7 +105,7 @@ export const SchemaEditor = ({
   const [notice, setNotice] = useState<string>();
   const [restoring, setRestoring] = useState(false);
   const form = useForm<FormSchemaV1>({ defaultValues: initialSchema });
-  const { handleSubmit, register, reset, setError } = form;
+  const { handleSubmit, reset, setError } = form;
 
   useEffect(
     () =>
@@ -300,7 +300,7 @@ export const SchemaEditor = ({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
         <div className="space-y-5">
-          <FormSettings canEdit={canEdit && !restoring} register={register} />
+          <FormSettings canEdit={canEdit && !restoring} form={form} />
           <FieldsEditor canEdit={canEdit && !restoring} form={form} />
         </div>
 

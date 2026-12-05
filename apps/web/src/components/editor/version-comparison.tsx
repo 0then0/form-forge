@@ -89,6 +89,11 @@ const formProperties = (schema: FormSchemaV1): Property[] => [
   { label: "Submit button", value: schema.settings.submitLabel },
   { label: "Success title", value: schema.settings.successTitle },
   { label: "Success message", value: schema.settings.successMessage },
+  {
+    label: "Next action label",
+    value: schema.settings.successAction?.label ?? "",
+  },
+  { label: "Next action URL", value: schema.settings.successAction?.url ?? "" },
 ];
 
 const PropertyChanges = ({

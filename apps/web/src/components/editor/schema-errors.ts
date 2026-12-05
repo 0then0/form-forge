@@ -14,6 +14,8 @@ const propertyNames: Record<string, string> = {
   submitLabel: "submit button text",
   successTitle: "success title",
   successMessage: "success message",
+  "successAction.label": "next action label",
+  "successAction.url": "next action URL",
   minLength: "minimum length",
   maxLength: "maximum length",
   min: "minimum value",
@@ -53,6 +55,10 @@ export const formatSchemaIssues = (
                 })
               : t("Field {number}: ", { number: index + 1 });
         const property = String(path.at(-1) ?? "");
+        const propertyName =
+          propertyNames[`${String(path.at(-2))}.${property}`] ??
+          propertyNames[property] ??
+          "form setting";
         const isOption = path.includes("options");
         const optionIndex =
           isOption && typeof path[3] === "number" ? path[3] + 1 : undefined;
@@ -68,7 +74,7 @@ export const formatSchemaIssues = (
                   : "value for option {number}",
                 { number: optionIndex },
               )
-            : t(propertyNames[property] ?? "form setting");
+            : t(propertyName);
         let message: string;
         if (isLink && property === "url")
           message = t(

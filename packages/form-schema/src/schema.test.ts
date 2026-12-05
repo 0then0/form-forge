@@ -53,11 +53,14 @@ const schema: FormSchemaV1 = {
 };
 
 describe("FormSchemaV1", () => {
-  it("defaults an older definition to English and validates explicit languages", () => {
+  it("accepts a legacy definition without a next action and defaults to English", () => {
     expect(formSchemaV1Schema.parse(schema)).toEqual({
       ...schema,
       settings: { ...schema.settings, language: "en" },
     });
+  });
+
+  it("validates explicit languages", () => {
     expect(
       formSchemaV1Schema.parse({
         ...schema,
@@ -401,6 +404,62 @@ describe("invalid optional numbers", () => {
   });
 });
 
+describe("confirmation actions", () => {
+  const action = {
+    label: "Choose an interview time",
+    url: "https://schedule.example.test/interview?slot=09%3A30#calendar",
+  };
+  const withAction = (successAction: unknown) => ({
+    ...schema,
+    settings: { ...schema.settings, successAction },
+  });
+
+  it("trims a complete action and preserves its fixed URL", () => {
+    const parsed = formSchemaV1Schema.parse(
+      withAction({ label: ` ${action.label} `, url: ` ${action.url} ` }),
+    );
+    expect(parsed.settings.successAction).toEqual(action);
+  });
+
+  it.each([
+    ["missing URL", { label: action.label }],
+    ["missing label", { url: action.url }],
+    ["blank label", { ...action, label: " " }],
+    ["oversized label", { ...action, label: "a".repeat(121) }],
+    ["multiple actions", [action]],
+  ])("rejects a configured action with %s", (_description, successAction) => {
+    expect(
+      formSchemaV1Schema.safeParse(withAction(successAction)).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    "",
+    "/interview",
+    "//schedule.example.test/interview",
+    "https:schedule.example.test/interview",
+    "http://schedule.example.test/interview",
+    "javascript:alert(1)",
+    "data:text/html,test",
+    "https://user@schedule.example.test/interview",
+    "https://:password@schedule.example.test/interview",
+    "https://user:password@schedule.example.test/interview",
+    `https://schedule.example.test/${"a".repeat(2_048)}`,
+  ])("rejects an invalid next action URL %s", (url) => {
+    const parsed = formSchemaV1Schema.safeParse(withAction({ ...action, url }));
+    expect(parsed).toMatchObject({
+      success: false,
+      error: {
+        issues: [
+          expect.objectContaining({
+            path: ["settings", "successAction", "url"],
+          }),
+        ],
+      },
+    });
+  });
+});
+
 describe("checkbox agreement links", () => {
   const checkbox = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -418,12 +477,12 @@ describe("checkbox agreement links", () => {
       fields: [
         {
           ...checkbox,
-          link: { label: " Terms ", url: " https://example.com/terms " },
+          link: { label: " Terms ", url: " http://example.com/terms " },
         },
       ],
     });
     expect(linked.fields[0]).toMatchObject({
-      link: { label: "Terms", url: "https://example.com/terms" },
+      link: { label: "Terms", url: "http://example.com/terms" },
     });
     expect(normalizeSubmission(linked, { consent: true })).toMatchObject({
       success: true,
