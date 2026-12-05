@@ -3722,6 +3722,10 @@ integration("submission and delivery pipeline", () => {
       submitLabel: "Register",
       successTitle: "Registered",
       successMessage: "See you there.",
+      successAction: {
+        label: "View the workshop schedule",
+        url: "https://schedule.example.test/workshops?view=week#calendar",
+      },
     },
   });
 

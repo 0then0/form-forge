@@ -1,5 +1,5 @@
 import type { FormSchemaV1 } from "@form-forge/form-schema";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -40,8 +40,13 @@ describe("HostedForm", () => {
     );
     vi.stubGlobal("fetch", fetch);
     const user = userEvent.setup();
+    const successAction = {
+      label: "Choose an interview time",
+      url: "https://schedule.example.test/interview?slot=09%3A30#calendar",
+    };
     const openedSchema: FormSchemaV1 = {
       ...schema,
+      settings: { ...schema.settings, successAction },
       fields: [
         ...schema.fields,
         {
@@ -95,6 +100,9 @@ describe("HostedForm", () => {
     );
     await user.click(screen.getByRole("button", { name: "Submit" }));
     await screen.findByRole("status");
+    expect(
+      screen.getByRole("link", { name: successAction.label }),
+    ).toHaveAttribute("href", successAction.url);
     expect(JSON.parse(fetch.mock.calls[0]?.[1].body)).toMatchObject({
       values: { name: "Ada", meeting: "evening" },
       versionId: "opened-version",
@@ -130,7 +138,10 @@ describe("HostedForm", () => {
     await user.type(screen.getByRole("textbox", { name: "Name" }), "Ada");
     await user.click(screen.getByRole("button", { name: "Submit" }));
 
-    await screen.findByRole("status");
+    const confirmation = within(await screen.findByRole("status"));
+    expect(confirmation.getByRole("heading", { name: "Thanks" })).toBeVisible();
+    expect(confirmation.getByText("Received")).toBeVisible();
+    expect(confirmation.queryByRole("link")).not.toBeInTheDocument();
     const request = fetch.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(request.body))).toMatchObject({
       context: { utm: {} },

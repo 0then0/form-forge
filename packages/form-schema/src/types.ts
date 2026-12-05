@@ -129,6 +129,7 @@ export type FormSchemaV1 = {
     submitLabel: string;
     successTitle: string;
     successMessage: string;
+    successAction?: { label: string; url: string } | undefined;
   };
 };
 

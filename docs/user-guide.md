@@ -35,6 +35,17 @@ saved. The editor starts with **Submit**, **Thank you** and an English success
 message as editable form text. Replace these values in the editor when you want
 different wording.
 
+### Confirmation button
+
+Choose **Add next action** under the success message to offer a next step, such
+as booking an interview. Enter a button label and a full HTTPS URL without a
+username or password, then publish the form. Choose **Remove next action** to
+remove it from the next version.
+
+After Form Forge accepts a response, the confirmation shows the button from the
+version that the visitor opened. Clicking it opens the saved address in a new tab
+without sending the referring page.
+
 ### Prefilled links
 
 Use prefilled links to share one registration form for several meetings. In
@@ -75,11 +86,11 @@ the draft after you opened it, reload the editor before exporting.
 The file contains a format identifier, a format version and the form definition:
 title, description, fields in their order, select options in their order, field
 identifiers and keys, webhook keys, validation, conditional visibility, layout,
-prefill permission, form language, submit label and success text. Older
-templates without a language import in English. Prefill permission is off in
-templates that omit it. `formatVersion` describes the file and
-`form.schemaVersion` describes the definition; both must be supported by the
-installation that imports the file. A template never contains responses,
+prefill permission, form language, submit label, success text and the optional
+confirmation button. Older templates without a language import in English.
+Prefill permission is off in templates that omit it. `formatVersion` describes
+the file and `form.schemaVersion` describes the definition. The installation
+must support both versions to import the file. A template never contains responses,
 respondent drafts, users, roles, intake and privacy settings, publication
 history, webhook endpoints or secrets.
 

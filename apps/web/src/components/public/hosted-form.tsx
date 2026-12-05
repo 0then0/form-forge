@@ -93,6 +93,7 @@ export const HostedForm = ({
     versionId: initialVersionId,
   }));
   const language = schema.settings.language ?? DEFAULT_FORM_LANGUAGE;
+  const { successAction, successMessage, successTitle } = schema.settings;
   const messages = getPublicFormMessages(language);
   const [submitted, setSubmitted] = useState(false);
   const [retryError, setRetryError] = useState<string>();
@@ -189,19 +190,27 @@ export const HostedForm = ({
     />
   );
 
-  const formStatus = closedMessage ? (
+  const formStatus = submitted ? (
+    <div role="status" className="py-8 text-center">
+      <CheckCircle2 className="mx-auto size-10 text-emerald-600" />
+      <h1 className="mt-4 text-2xl font-semibold">{successTitle}</h1>
+      <p className="mt-2 text-slate-600">{successMessage}</p>
+      {successAction ? (
+        <Button
+          asChild
+          className="mt-5 h-auto min-h-10 max-w-full py-2 wrap-anywhere"
+        >
+          <a href={successAction.url} rel="noopener noreferrer" target="_blank">
+            {successAction.label}
+          </a>
+        </Button>
+      ) : null}
+    </div>
+  ) : closedMessage ? (
     <div role="status">
       <h1 className="text-2xl font-semibold">{schema.title}</h1>
       <p className="mt-4">{closedMessage}</p>
       {draftControls}
-    </div>
-  ) : submitted ? (
-    <div role="status" className="py-8 text-center">
-      <CheckCircle2 className="mx-auto size-10 text-emerald-600" />
-      <h1 className="mt-4 text-2xl font-semibold">
-        {schema.settings.successTitle}
-      </h1>
-      <p className="mt-2 text-slate-600">{schema.settings.successMessage}</p>
     </div>
   ) : (
     <>

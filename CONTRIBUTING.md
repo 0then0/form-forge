@@ -45,8 +45,8 @@ and CI.
   [Conventional Commits](https://www.conventionalcommits.org/), for example
   `fix: preserve submission filters`.
 
-All changes to `main`, including the maintainer's, go through pull requests with
-passing CI. Dependency updates follow the
+The repository owner may push directly to `main`. Other contributors must use
+pull requests with passing CI. Dependency updates follow the
 [dependency maintenance policy](docs/dependency-maintenance.md).
 
 ## Verify your change

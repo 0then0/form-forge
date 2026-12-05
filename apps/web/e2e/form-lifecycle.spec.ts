@@ -1150,6 +1150,199 @@ const selectTemplate = (page: Page, raw: string) =>
     buffer: Buffer.from(raw),
   });
 
+test("shows each published version's next action only after acceptance on the page and in an iframe", async ({
+  page,
+  context,
+}) => {
+  test.slow();
+  const origin = "https://schedule.example.test";
+  const morning = {
+    label: "Choose an interview time in the morning",
+    url: `${origin}/morning?slot=09%3A30#calendar`,
+  };
+  const afternoon = {
+    label: "Choose an interview time in the afternoon",
+    url: `${origin}/afternoon?slot=14%3A00#calendar`,
+  };
+  await context.route(`${origin}/**`, (route) =>
+    route.fulfill({ contentType: "text/plain", body: "Interview calendar" }),
+  );
+
+  await openForms(page);
+  await page.getByRole("button", { name: "New form" }).first().click();
+  await page.getByLabel("Name").fill("Interview application");
+  await page.getByRole("button", { name: "Create form" }).click();
+  await page.getByRole("button", { name: "Add field", exact: true }).click();
+  await page.getByLabel("Label", { exact: true }).fill("Candidate name");
+  await page.getByLabel("Key", { exact: true }).fill("name");
+  await page.getByLabel("Required", { exact: true }).check();
+  const addAction = page.getByRole("button", { name: "Add next action" });
+  const publish = page.getByRole("button", { name: "Publish", exact: true });
+  const label = page.getByLabel("Next action label");
+  const url = page.getByLabel("Next action URL");
+  await addAction.click();
+  await expect(publish).toBeDisabled();
+  await page.getByRole("button", { name: "Remove next action" }).click();
+  await expect(label).toHaveCount(0);
+  await expect(publish).toBeEnabled();
+  await addAction.click();
+  await label.fill(morning.label);
+  await url.fill(morning.url.replace("https:", "http:"));
+  await expect(publish).toBeDisabled();
+  await url.fill(morning.url);
+  const path = await publishFromEditor(page);
+  const publicApiPath = path.replace("/f/", "/api/forms/");
+  const submitPath = `${publicApiPath}/submit`;
+
+  const openVersion = async (versionNumber: number, action: typeof morning) => {
+    const response = await page.request.get(publicApiPath);
+    expect(response.ok()).toBe(true);
+    const published = (await response.json()) as {
+      data: { versionId: string };
+    };
+    expect(published).toMatchObject({
+      data: { versionNumber, schema: { settings: { successAction: action } } },
+    });
+
+    const hosted = await context.newPage();
+    await hosted.setViewportSize({ width: 320, height: 900 });
+    await hosted.goto(path);
+    const host = await context.newPage();
+    const frame = await openEmbeddedForm(host, path);
+    const iframe = host.locator('iframe[title="Test form"]');
+    await iframe.evaluate((node) => {
+      node.setAttribute("data-form-forge", "");
+      node.dataset.submissions = "0";
+      node.addEventListener("formforge:ready", () => {
+        node.dataset.ready = "true";
+      });
+      node.addEventListener("formforge:submitted", () => {
+        node.dataset.submissions = String(Number(node.dataset.submissions) + 1);
+      });
+    });
+    await host.addScriptTag({ url: "/embed.js" });
+    await expect(iframe).toHaveAttribute("data-ready", "true");
+    for (const surface of [hosted, frame]) {
+      await expect(surface.getByLabel("Candidate name")).toBeVisible();
+      await expect(
+        surface.getByRole("link", { name: /^Choose an interview time/ }),
+      ).toHaveCount(0);
+    }
+    return { hosted, host, iframe, frame, versionId: published.data.versionId };
+  };
+
+  const v1 = await openVersion(1, morning);
+  await expect(label).toHaveValue(morning.label);
+  await expect(url).toHaveValue(morning.url);
+  await label.fill(afternoon.label);
+  await url.fill(afternoon.url);
+  await page.getByRole("button", { name: "Inspect", exact: true }).click();
+  const comparison = page.getByRole("dialog");
+  for (const text of [
+    "Next action label",
+    "Next action URL",
+    morning.label,
+    morning.url,
+    afternoon.label,
+    afternoon.url,
+  ]) {
+    await expect(comparison.getByText(text, { exact: true })).toBeVisible();
+  }
+  await comparison.getByRole("button", { name: "Close dialog" }).click();
+  await publishFromEditor(page);
+  const v2 = await openVersion(2, afternoon);
+
+  for (const [tab, surface] of [
+    [v1.hosted, v1.hosted],
+    [v1.host, v1.frame],
+  ] as const) {
+    await tab.route(
+      `**${submitPath}`,
+      (route) =>
+        route.continue({
+          postData: JSON.stringify({
+            ...route.request().postDataJSON(),
+            values: { name: "" },
+          }),
+        }),
+      { times: 1 },
+    );
+    await surface.getByLabel("Candidate name").fill("Rejected candidate");
+    const rejected = tab.waitForResponse((response) =>
+      response.url().endsWith(submitPath),
+    );
+    await surface.getByRole("button", { name: "Submit", exact: true }).click();
+    expect((await rejected).status()).toBe(422);
+    await expect(
+      surface.getByLabel("Candidate name"),
+    ).toHaveAccessibleDescription("This field is required");
+    await expect(
+      surface.getByRole("link", { name: /^Choose an interview time/ }),
+    ).toHaveCount(0);
+  }
+  await expect(v1.iframe).toHaveAttribute("data-submissions", "0");
+
+  for (const [version, action] of [
+    [v1, morning],
+    [v2, afternoon],
+  ] as const) {
+    const hostUrl = version.host.url();
+    for (const [tab, surface] of [
+      [version.hosted, version.hosted],
+      [version.host, version.frame],
+    ] as const) {
+      await surface.getByLabel("Candidate name").fill("Accepted candidate");
+      const submitted = tab.waitForResponse((response) =>
+        response.url().endsWith(submitPath),
+      );
+      await surface
+        .getByRole("button", { name: "Submit", exact: true })
+        .click();
+      const response = await submitted;
+      expect(response.status()).toBe(201);
+      expect(response.request().postDataJSON().versionId).toBe(
+        version.versionId,
+      );
+      expect(await response.json()).toMatchObject({
+        data: { status: "accepted" },
+      });
+
+      const link = surface.getByRole("link", {
+        name: action.label,
+        exact: true,
+      });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute("href", action.url);
+      const destinationRequest = context.waitForEvent(
+        "request",
+        (request) =>
+          request.isNavigationRequest() &&
+          request.url().startsWith(`${origin}/`),
+      );
+      const opened = context.waitForEvent("page");
+      if (surface === version.hosted) {
+        expect(
+          await tab.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(320);
+        await link.press("Enter");
+      } else {
+        await expect(version.iframe).toHaveAttribute("data-submissions", "1");
+        await link.click();
+      }
+      const destination = await opened;
+      await expect(destination.getByText("Interview calendar")).toBeVisible();
+      await expect(destination).toHaveURL(action.url);
+      expect(
+        (await (await destinationRequest).allHeaders()).referer,
+      ).toBeUndefined();
+      await expect(link).toBeVisible();
+      await destination.close();
+    }
+    await expect(version.host).toHaveURL(hostUrl);
+    await expect(version.iframe).toHaveAttribute("data-submissions", "1");
+  }
+});
+
 test("copies a prefilled link from the published version and honors edits and drafts on public forms", async ({
   page,
   context,

@@ -84,6 +84,21 @@ describe("form templates", () => {
     );
   });
 
+  it("round-trips the optional confirmation action using the existing template format", () => {
+    const successAction = {
+      label: "View the schedule",
+      url: "https://schedule.example.test/event?view=week#calendar",
+    };
+    const template = createFormTemplate({
+      ...form,
+      settings: { ...form.settings, successAction },
+    });
+    expect(roundTrip(template)).toMatchObject({
+      success: true,
+      template: { formatVersion: 1, form: { settings: { successAction } } },
+    });
+  });
+
   it.each([
     [null, "This file is not a Form Forge form template"],
     [[], "This file is not a Form Forge form template"],

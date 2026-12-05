@@ -7,6 +7,11 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Add an optional HTTPS button to the confirmation shown after a response is
+  accepted. Published versions and form templates keep the button settings.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
