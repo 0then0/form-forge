@@ -174,6 +174,47 @@ describe("SubmissionsTable", () => {
     });
   });
 
+  it("does not export answer columns left over from a different form", async () => {
+    server.use(
+      http.get("/api/admin/workspaces/workspace/submissions", ({ request }) => {
+        const formId = new URL(request.url).searchParams.get("formId");
+        const contact = formId === "form-id";
+        const data = formId
+          ? [
+              {
+                id: "first",
+                formId,
+                formName: contact ? "Contact" : "Feedback",
+                createdAt: "2026-10-10T09:00:00.000Z",
+                deliveryStatus: "succeeded",
+                processingStatus: "new",
+                normalizedValues: contact ? { phone: "private" } : { score: 5 },
+                versionNumber: 1,
+              },
+            ]
+          : [];
+        return HttpResponse.json({ data: { data, nextCursor: null } });
+      }),
+    );
+    const user = userEvent.setup();
+    renderTable();
+    const filter = screen.getByLabelText("Filter by form");
+    const exportColumns = () => {
+      const link = screen.getByRole("link", { name: "Export visible columns" });
+      return new URL(
+        link.getAttribute("href") ?? "",
+        location.origin,
+      ).searchParams.getAll("columns");
+    };
+    await user.selectOptions(filter, "form-id");
+    await user.click(screen.getByText("Displayed columns"));
+    await user.click(await screen.findByLabelText("Answer: phone"));
+    expect(exportColumns()).toContain("value:phone");
+    await user.selectOptions(filter, "other-form");
+    await screen.findByLabelText("Answer: score");
+    expect(exportColumns()).not.toContain("value:phone");
+  });
+
   it("scopes the selection to one form and clears it when filters change", async () => {
     const requests: unknown[] = [];
     let releaseRequest: (() => void) | undefined;

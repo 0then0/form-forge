@@ -65,7 +65,22 @@ test("publishes reusable JSON Schemas and actual product routes without weakenin
     list.filter(
       (param: { name: string }) => !["cursor", "limit"].includes(param.name),
     ),
-  ).toEqual(csv);
+  ).toEqual(
+    csv.filter(
+      (param: { name: string }) => !["mode", "columns"].includes(param.name),
+    ),
+  );
+  expect(csv).toContainEqual(
+    expect.objectContaining({
+      name: "columns",
+      schema: expect.objectContaining({
+        type: "array",
+        minItems: 1,
+        maxItems: 26,
+        uniqueItems: true,
+      }),
+    }),
+  );
   const markProcessed =
     spec.paths[
       "/api/admin/workspaces/{workspaceSlug}/submissions/mark-processed"

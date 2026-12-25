@@ -37,6 +37,7 @@ import { POST as submitRoute } from "../../app/api/forms/[slug]/submit/route";
 import { GET as exportRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/[formId]/template/route";
 import { POST as importRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/import/route";
 import { POST as previewRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/import/preview/route";
+import { GET as csvRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/submissions/export/route";
 import { POST as markProcessedRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/submissions/mark-processed/route";
 import { inngest } from "@/inngest/client";
 import { db } from "@/db/client";
@@ -2021,6 +2022,153 @@ integration("submission and delivery pipeline", () => {
     expect(archived?.enabled).toBe(false);
   });
 
+  test("rejects invalid CSV selections before sending or auditing a download", async () => {
+    const { user, workspace } = await seedWorkspace();
+    const { form } = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+    const visible = `formId=${form.id}&mode=visible`;
+    for (const query of [
+      "mode=visible&columns=formName",
+      `formId=${form.id}&columns=formName`,
+      visible,
+      `${visible}&columns=`,
+      `${visible}&columns=id`,
+      `${visible}&columns=selection`,
+      `${visible}&columns=value:`,
+      `${visible}&columns=value:missing`,
+      `${visible}&columns=value:name&columns=value:name`,
+      `${visible}&columns=formName&formId=${crypto.randomUUID()}`,
+      `${visible}&columns=formName&mode=visible`,
+    ]) {
+      const response = await csvRoute(
+        new Request(`http://localhost/submissions/export?${query}`),
+        { params: Promise.resolve({ workspaceSlug: workspace.slug }) },
+      );
+      expect(response.status, query).toBe(422);
+      expect(response.headers.has("content-disposition")).toBe(false);
+      expect(await response.json()).toMatchObject({
+        error: { code: "VALIDATION_ERROR" },
+      });
+    }
+    expect(await db.select().from(auditLogs)).toEqual([]);
+  });
+
+  test("limits visible CSV exports to 20 published answers even without matching rows", async () => {
+    const { user, workspace } = await seedWorkspace();
+    const fields = Array.from({ length: 21 }, (_, i) => ({
+      id: crypto.randomUUID(),
+      key: `field_${i}`,
+      label: `Question ${i}`,
+      type: "shortText",
+      width: "full",
+      required: false,
+    }));
+    const { form } = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+      formSchema: formSchemaV1Schema.parse({ ...schema(), fields }),
+    });
+    const download = (count: number) => {
+      const params = new URLSearchParams({
+        formId: form.id,
+        mode: "visible",
+        columns: "formName",
+      });
+      for (const { key } of fields.slice(0, count))
+        params.append("columns", `value:${key}`);
+      return csvRoute(
+        new Request(`http://localhost/submissions/export?${params}`),
+        {
+          params: Promise.resolve({ workspaceSlug: workspace.slug }),
+        },
+      );
+    };
+    const accepted = await download(20);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.text()).toContain('"field_19"');
+    const rejected = await download(21);
+    expect(rejected.status).toBe(422);
+    expect(rejected.headers.has("content-disposition")).toBe(false);
+  });
+
+  test("keeps visible CSV answer headers distinct from matching system headers", async () => {
+    const { user, workspace } = await seedWorkspace();
+    const formSchema = schema();
+    formSchema.fields = ["form", "values"].map((key) => ({
+      id: crypto.randomUUID(),
+      key,
+      label: key,
+      type: "shortText",
+      width: "full",
+      required: true,
+    }));
+    const seeded = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+      formSchema: formSchemaV1Schema.parse(formSchema),
+    });
+    if (!seeded.version) throw new Error("Missing version");
+    await receiveSubmission({
+      slug: seeded.form.slug,
+      idempotencyKey: "csv-headers",
+      input: {
+        versionId: seeded.version.id,
+        values: { form: "A", values: "B" },
+      },
+    });
+    const csv = await new Response(
+      await exportSubmissionsCsv(workspace.slug, {
+        formId: seeded.form.id,
+        mode: "visible",
+        columns: ["formName", "normalizedValues", "value:form", "value:values"],
+      }),
+    ).text();
+    expect(csv).toBe(
+      '"form","values","value:form","value:values"\r\n"Integration form","form: A · values: B","A","B"\r\n',
+    );
+  });
+
+  test("restricts the visible CSV preview to selected answers for viewers", async () => {
+    const { user, workspace } = await seedWorkspace("viewer");
+    const { form, version } = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+    });
+    if (!version) throw new Error("Missing version");
+    const values = {
+      name: "Ada",
+      phone: "hidden-phone",
+      comment: "hidden-comment",
+    };
+    await db.insert(submissions).values({
+      formId: form.id,
+      formVersionId: version.id,
+      idempotencyKey: "csv-preview",
+      normalizedValues: values,
+      receivedValues: values,
+      utm: {},
+    });
+    const csv = await new Response(
+      await exportSubmissionsCsv(workspace.slug, {
+        formId: form.id,
+        mode: "visible",
+        columns: ["formName", "normalizedValues", "value:name"],
+      }),
+    ).text();
+    expect(csv).toBe(
+      '"form","values","name"\r\n"Integration form","name: Ada","Ada"\r\n',
+    );
+    expect(await db.select().from(auditLogs)).toMatchObject([
+      {
+        action: "submissions.export_requested",
+        actorId: user.id,
+        metadata: { formId: form.id, rowCount: 1 },
+      },
+    ]);
+  });
+
   test("neutralizes spreadsheet formulas in CSV exports", async () => {
     const { user, workspace } = await seedWorkspace();
     const seeded = await seedForm({
@@ -2041,6 +2189,16 @@ integration("submission and delivery pipeline", () => {
       await exportSubmissionsCsv(workspace.slug),
     ).text();
     expect(csv).toContain(`"'=HYPERLINK(""https://example.com"")"`);
+    const visible = await new Response(
+      await exportSubmissionsCsv(workspace.slug, {
+        formId: seeded.form.id,
+        mode: "visible",
+        columns: ["formName", "value:name"],
+      }),
+    ).text();
+    expect(visible).toBe(
+      `"form","name"\r\n"Integration form","'=HYPERLINK(""https://example.com"")"\r\n`,
+    );
   });
 
   test("exports only the submissions selected by form and delivery filters", async () => {

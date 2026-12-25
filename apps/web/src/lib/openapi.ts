@@ -10,7 +10,7 @@ import { submissionErrorDetailsSchema } from "./errors";
 import {
   MAX_SUBMISSIONS_PAGE_SIZE,
   submissionListQuerySchema,
-  submissionFilterSchema,
+  submissionExportQuerySchema,
 } from "./submission-filters";
 import {
   markSubmissionsProcessedSchema,
@@ -449,10 +449,11 @@ export const openApiDocument = {
     [`${workspacePath}/submissions/export`]: {
       get: {
         operationId: "exportSubmissions",
-        summary:
-          "CSV with the same filters, up to 10,000 rows / 500 answer fields; formula prefixes escaped (viewer+)",
+        summary: "Filtered CSV snapshot of up to 10,000 responses (viewer+)",
+        description:
+          "Omit mode and columns for all fields (up to 500). For visible columns, supply mode=visible, one formId and repeated columns in display order. Use value:<key> for up to 20 published answer fields. Answer headers retain the value: prefix when they match a selected system header. The normalizedValues preview includes only selected answers. Formula prefixes are escaped.",
         security: adminSecurity,
-        parameters: [ws, ...queryParams(submissionFilterSchema)],
+        parameters: [ws, ...queryParams(submissionExportQuerySchema)],
         responses: {
           200: {
             description:

@@ -280,12 +280,29 @@ the submission time in UTC and the submission ID.
 
 ### CSV export
 
-CSV export uses the same filters as the list, but always includes every answer
-field, regardless of which columns are displayed. Columns are `submission_id`,
-`form`, `version`, `received_at`, `delivery_status`, one column per answer field,
-and `processing_status`. An export is limited to 10,000 responses and 500
-distinct field keys. Values that a spreadsheet could interpret as formulas are
-escaped.
+Both CSV commands include all responses that match the applied filters across
+all pages, up to 10,000 responses. Selecting rows does not limit the export.
+Form Forge escapes values that a spreadsheet could interpret as formulas.
+
+To share a volunteer roster, select one form, apply the processing status
+filter and open **Displayed columns**. Select the name and shift fields, leave
+phone and comment unchecked, and hide **Values** and any other columns you
+don't need. Choose **Export visible columns**. The file follows the table's
+column order and omits the row selection controls.
+
+You can select up to 20 answer fields from loaded pages. Changing the form
+filter clears the answer column selection. If an earlier version had no shift
+field, its shift cells are blank. If you keep **Values** visible, its CSV
+preview includes only the first two selected answers present in each response.
+
+The CSV uses field keys as headers. If a key matches a visible system header,
+the answer header keeps the `value:` prefix. For example, `form` is the form
+name and `value:form` is the answer to the field with the key `form`.
+
+**Export CSV** always includes all answer fields in the filtered results, even
+hidden ones, up to 500 distinct keys. Its columns are `submission_id`, `form`,
+`version`, `received_at`, `delivery_status`, one column per answer field, and
+`processing_status`.
 
 The export captures the matching responses when it starts, so new responses and
 later status changes do not change an export in progress. If a selected response

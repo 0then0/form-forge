@@ -925,6 +925,139 @@ test("marks selected New responses on one page and recovers when a selection is 
   expect(await processedKeys()).toEqual(["batch-1", "batch-2"]);
 });
 
+test("downloads visible columns across registration versions and pages without hidden answers", async ({
+  page,
+}) => {
+  test.slow();
+  const field = (key: string, label: string) =>
+    ({
+      id: crypto.randomUUID(),
+      key,
+      label,
+      type: "shortText",
+      required: true,
+      width: "full",
+    }) as const;
+  const { form, schema, versionId, draftRevision } =
+    await createPublishedFixture(page, [
+      field("name", "Имя"),
+      field("phone", "Телефон"),
+      field("comment", "Комментарий"),
+    ]);
+  const title = "Регистрация волонтёров";
+  const revised = await page.request.post(
+    `/api/admin/workspaces/${workspaceSlug}/forms/${form.id}/publish`,
+    {
+      data: {
+        expectedRevision: draftRevision,
+        schema: {
+          ...schema,
+          title,
+          fields: [field("shift", "Смена"), ...schema.fields],
+        },
+      },
+    },
+  );
+  expect(revised.status()).toBe(201);
+  const second = (await revised.json()).data;
+  expect(second.versionNumber).toBe(2);
+
+  await pool.query(
+    `insert into submissions
+      (form_id, form_version_id, received_values, normalized_values, utm, idempotency_key, created_at, processing_status)
+     select $1, case when n <= 3 then $2::uuid else $3::uuid end, answers, answers, '{}',
+       'registration-' || n, now() - (28 - n) * interval '1 minute',
+       case when n = 28 then 'new' else 'processed' end
+     from generate_series(1, 28) n
+     cross join lateral (select jsonb_strip_nulls(jsonb_build_object(
+       'name', 'Волонтёр ' || n, 'phone', 'private-phone-' || n,
+       'comment', 'private-comment-' || n, 'shift', case when n > 3 then 'Смена ' || n end
+     )) as answers) fixture`,
+    [form.id, versionId, second.id],
+  );
+  await page.goto(`/app/${workspaceSlug}/submissions`);
+  const visible = "Export visible columns";
+  await expect(page.getByRole("link", { name: visible })).toHaveCount(0);
+  await page.getByLabel("Filter by form").selectOption(form.id);
+  await page.getByText("Displayed columns", { exact: true }).click();
+  const checkbox = (name: string) =>
+    page.getByRole("checkbox", { name, exact: true });
+  for (const key of ["phone", "comment", "shift", "name"]) {
+    await checkbox(`Answer: ${key}`).check();
+  }
+  for (const column of [
+    "Answer: phone",
+    "Answer: comment",
+    "Values",
+    "Delivery",
+    "Received",
+  ]) {
+    await checkbox(column).uncheck();
+  }
+  await page
+    .getByLabel("Filter by processing status")
+    .selectOption("processed");
+  await expect(page.getByRole("columnheader")).toHaveText([
+    "Select this page",
+    "Form",
+    "Version",
+    "shift",
+    "name",
+    "Processing",
+  ]);
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await checkbox("Select this page").check();
+
+  const downloadCsv = async (name: string) => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name, exact: true }).click();
+    const raw = await readFile(await (await download).path(), "utf8");
+    // All fixture cells are quoted and contain no embedded quotes or newlines.
+    return raw
+      .trimEnd()
+      .split("\r\n")
+      .map((line) => line.slice(1, -1).split('","'));
+  };
+  const expected = Array.from({ length: 27 }, (_, i) => 27 - i);
+  const selected = await downloadCsv(visible);
+  expect(selected).toEqual([
+    ["form", "version", "shift", "name", "processing_status"],
+    ...expected.map((n) => [
+      title,
+      n <= 3 ? "1" : "2",
+      n <= 3 ? "" : `Смена ${n}`,
+      `Волонтёр ${n}`,
+      "processed",
+    ]),
+  ]);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: visible })).toBeVisible();
+  const [headers, ...rows] = await downloadCsv("Export CSV");
+  expect(headers).toEqual([
+    "submission_id",
+    "form",
+    "version",
+    "received_at",
+    "delivery_status",
+    "comment",
+    "name",
+    "phone",
+    "shift",
+    "processing_status",
+  ]);
+  expect(rows.map((row) => row.slice(5))).toEqual(
+    expected.map((n) => [
+      `private-comment-${n}`,
+      `Волонтёр ${n}`,
+      `private-phone-${n}`,
+      n <= 3 ? "" : `Смена ${n}`,
+      "processed",
+    ]),
+  );
+});
+
 test("auto-resizes multiple cross-origin embeds and ignores forged messages while preserving plain iframes", async ({
   page,
 }) => {

@@ -7,6 +7,12 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Choose **Export visible columns** on **Submissions** to download a CSV for
+  one form in table order. It includes all pages that match the filters and
+  leaves out hidden answers. **Export CSV** still includes all fields.
+
 ## [0.10.0] - 2026-12-05
 
 ### Added

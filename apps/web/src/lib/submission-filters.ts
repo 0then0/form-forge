@@ -1,3 +1,4 @@
+import { MAX_FIELD_KEY_LENGTH } from "@form-forge/form-schema";
 import { z } from "zod";
 
 export const MAX_SUBMISSIONS_PAGE_SIZE = 100;
@@ -34,4 +35,50 @@ export const submissionListQuerySchema = submissionFilterSchema.safeExtend({
     .optional(),
 });
 
+export const MAX_VISIBLE_ANSWERS = 20;
+const systemColumns = z.enum([
+  "formName",
+  "versionNumber",
+  "normalizedValues",
+  "processingStatus",
+  "deliveryStatus",
+  "createdAt",
+]);
+
+export const submissionExportQuerySchema = submissionFilterSchema
+  .safeExtend({
+    mode: z.literal("visible").optional(),
+    columns: z
+      .array(
+        z.union([
+          systemColumns,
+          z
+            .string()
+            .regex(/^value:[a-z][a-z0-9_]*$/)
+            .max(6 + MAX_FIELD_KEY_LENGTH),
+        ]),
+      )
+      .min(1)
+      .max(systemColumns.options.length + MAX_VISIBLE_ANSWERS)
+      .refine(
+        (columns) => new Set(columns).size === columns.length,
+        "Duplicate columns",
+      )
+      .refine(
+        (columns) =>
+          columns.filter((column) => column.startsWith("value:")).length <=
+          MAX_VISIBLE_ANSWERS,
+        "Too many answer columns",
+      )
+      .meta({ uniqueItems: true })
+      .optional(),
+  })
+  .refine(
+    ({ mode, columns, formId }) =>
+      (mode === undefined && columns === undefined) ||
+      (mode === "visible" && columns !== undefined && formId !== undefined),
+    "Visible column export requires one form and a column selection",
+  );
+
+export type SubmissionExportQuery = z.infer<typeof submissionExportQuerySchema>;
 export type SubmissionFilters = z.infer<typeof submissionFilterSchema>;

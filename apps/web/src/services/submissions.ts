@@ -33,6 +33,8 @@ import {
 } from "@/lib/submission-mutations";
 import {
   MAX_SUBMISSIONS_PAGE_SIZE,
+  submissionExportQuerySchema,
+  type SubmissionExportQuery,
   submissionFilterSchema,
   type SubmissionFilters,
 } from "@/lib/submission-filters";
@@ -245,11 +247,119 @@ const CSV_BATCH_SIZE = 100;
 const MAX_EXPORT_ROWS = 10_000;
 const MAX_EXPORT_COLUMNS = 500;
 
+const fullExportColumns = async (selectedIds: string[]) => {
+  const keyResult = selectedIds.length
+    ? await db.execute<{ key: string }>(sql`
+    select distinct jsonb_object_keys(${submissions.normalizedValues}) as key
+    from ${submissions}
+    inner join ${forms} on ${forms.id} = ${submissions.formId}
+    where ${inArray(submissions.id, selectedIds)}
+    order by key
+    limit ${MAX_EXPORT_COLUMNS + 1}
+  `)
+    : { rows: [] };
+  const valueKeys = keyResult.rows.map((row) => row.key);
+  if (valueKeys.length > MAX_EXPORT_COLUMNS) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This export contains too many distinct fields.",
+      422,
+    );
+  }
+  return [
+    "id",
+    "formName",
+    "versionNumber",
+    "createdAt",
+    "deliveryStatus",
+    ...valueKeys.map((key) => `value:${key}`),
+    "processingStatus",
+  ];
+};
+
+type ExportRow = Pick<
+  typeof submissions.$inferSelect,
+  "id" | "createdAt" | "deliveryStatus" | "processingStatus"
+> & {
+  formName: string;
+  versionNumber: number;
+};
+type Answers = typeof submissions.$inferSelect.normalizedValues;
+
+const csvColumn = (
+  column: string,
+  answerKeys: string[],
+): {
+  header: string;
+  read: (row: ExportRow, answers: Answers) => unknown;
+} => {
+  switch (column) {
+    case "id":
+      return { header: "submission_id", read: (row) => row.id };
+    case "formName":
+      return { header: "form", read: (row) => row.formName };
+    case "versionNumber":
+      return { header: "version", read: (row) => row.versionNumber };
+    case "createdAt":
+      return {
+        header: "received_at",
+        read: (row) => row.createdAt.toISOString(),
+      };
+    case "deliveryStatus":
+      return { header: "delivery_status", read: (row) => row.deliveryStatus };
+    case "processingStatus":
+      return {
+        header: "processing_status",
+        read: (row) => row.processingStatus,
+      };
+    case "normalizedValues":
+      // Never let the table's automatic preview reintroduce hidden answers.
+      return {
+        header: "values",
+        read: (_, answers) =>
+          answerKeys
+            .filter((key) => Object.hasOwn(answers, key))
+            .slice(0, 2)
+            .map((key) => `${key}: ${answers[key]}`)
+            .join(" · "),
+      };
+    default: {
+      const key = column.slice("value:".length);
+      return {
+        header: key,
+        read: (_, answers) => (Object.hasOwn(answers, key) ? answers[key] : ""),
+      };
+    }
+  }
+};
+
 export const exportSubmissionsCsv = async (
   workspaceSlug: string,
-  filters: SubmissionFilters = {},
+  input: SubmissionExportQuery = {},
 ) => {
   const workspace = await requireWorkspace(workspaceSlug);
+  const filters = submissionExportQuerySchema.parse(input);
+  const answerKeys = (filters.columns ?? [])
+    .filter((column) => column.startsWith("value:"))
+    .map((column) => column.slice("value:".length));
+  if (filters.formId && answerKeys.length) {
+    // A field may be absent from every matching row but present in another version.
+    const published = await db.execute<{ key: string }>(sql`
+      select distinct field->>'key' as key
+      from ${formVersions}
+      inner join ${forms} on ${forms.id} = ${formVersions.formId}
+      cross join lateral jsonb_array_elements(${formVersions.schema}->'fields') field
+      where ${forms.workspaceId} = ${workspace.id} and ${forms.id} = ${filters.formId}
+        and ${inArray(sql`field->>'key'`, answerKeys)}
+    `);
+    if (published.rows.length !== answerKeys.length) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Unknown answer column for this form",
+        422,
+      );
+    }
+  }
   const conditions = submissionConditions(workspace.id, filters);
   const where = and(...conditions);
   // Freeze membership and display metadata before starting the stream. Values
@@ -278,34 +388,23 @@ export const exportSubmissionsCsv = async (
     );
   }
 
-  const selectedIds = selected.map(({ id }) => id);
-  const keyResult = selectedIds.length
-    ? await db.execute<{ key: string }>(sql`
-    select distinct jsonb_object_keys(${submissions.normalizedValues}) as key
-    from ${submissions}
-    inner join ${forms} on ${forms.id} = ${submissions.formId}
-    where ${inArray(submissions.id, selectedIds)}
-    order by key
-    limit ${MAX_EXPORT_COLUMNS + 1}
-  `)
-    : { rows: [] };
-  const valueKeys = keyResult.rows.map((row) => row.key);
-  if (valueKeys.length > MAX_EXPORT_COLUMNS) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      "This export contains too many distinct fields.",
-      422,
+  const columns =
+    filters.columns ?? (await fullExportColumns(selected.map(({ id }) => id)));
+  const projection = columns.map((column) => csvColumn(column, answerKeys));
+  if (filters.columns) {
+    // Answer keys are unique, but a key can also be a system header.
+    const systemHeaders = new Set(
+      projection
+        .filter((_, i) => !columns[i]?.startsWith("value:"))
+        .map(({ header }) => header),
     );
+    projection.forEach((column, i) => {
+      const id = columns[i];
+      if (id?.startsWith("value:") && systemHeaders.has(column.header)) {
+        column.header = id;
+      }
+    });
   }
-  const headers = [
-    "submission_id",
-    "form",
-    "version",
-    "received_at",
-    "delivery_status",
-    ...valueKeys,
-    "processing_status",
-  ];
   const encoder = new TextEncoder();
   let offset = 0;
 
@@ -326,7 +425,9 @@ export const exportSubmissionsCsv = async (
   return new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(
-        encoder.encode(`${headers.map(escapeCsv).join(",")}\r\n`),
+        encoder.encode(
+          `${projection.map(({ header }) => escapeCsv(header)).join(",")}\r\n`,
+        ),
       );
     },
     async pull(controller) {
@@ -356,16 +457,8 @@ export const exportSubmissionsCsv = async (
           const values = valuesById.get(row.id);
           if (!values)
             throw new Error("An exported submission is no longer available");
-          return [
-            row.id,
-            row.formName,
-            row.versionNumber,
-            row.createdAt.toISOString(),
-            row.deliveryStatus,
-            ...valueKeys.map((key) => values[key]),
-            row.processingStatus,
-          ]
-            .map(escapeCsv)
+          return projection
+            .map(({ read }) => escapeCsv(read(row, values)))
             .join(",");
         });
         offset += batch.length;

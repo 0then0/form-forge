@@ -20,6 +20,7 @@ import { Download } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
+import { MAX_VISIBLE_ANSWERS } from "@/lib/submission-filters";
 import { readApiData } from "@/lib/client-api";
 import { LocalDateTime } from "@/components/local-date-time";
 
@@ -237,6 +238,16 @@ export const SubmissionsTable = ({
     getRowId: (row) => row.id,
   });
 
+  const headerGroups = table.getHeaderGroups();
+  const visibleParams = new URLSearchParams(filterParams);
+  visibleParams.set("mode", "visible");
+  for (const group of headerGroups) {
+    for (const header of group.headers) {
+      if (!header.isPlaceholder)
+        visibleParams.append("columns", header.column.id);
+    }
+  }
+
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -263,6 +274,7 @@ export const SubmissionsTable = ({
           value={formId}
           onChange={(event) => {
             changePage([]);
+            setValueColumns([]);
             setFormId(event.target.value);
           }}
         >
@@ -287,11 +299,20 @@ export const SubmissionsTable = ({
           <option value="new">{t("New")}</option>
           <option value="processed">{t("Processed")}</option>
         </Select>
-        <Button asChild className="ml-auto" variant="secondary">
-          <a href={exportHref}>
-            <Download className="size-4" /> {t("Export CSV")}
-          </a>
-        </Button>
+        <div className="ml-auto flex flex-wrap gap-3">
+          {formId ? (
+            <Button asChild variant="secondary">
+              <a href={`${submissionsPath}/export?${visibleParams}`}>
+                <Download className="size-4" /> {t("Export visible columns")}
+              </a>
+            </Button>
+          ) : null}
+          <Button asChild variant="secondary">
+            <a href={exportHref}>
+              <Download className="size-4" /> {t("Export CSV")}
+            </a>
+          </Button>
+        </div>
       </div>
 
       <form
@@ -345,7 +366,7 @@ export const SubmissionsTable = ({
         <summary className="cursor-pointer">{t("Displayed columns")}</summary>
         <p className="my-2 text-slate-600">
           {t(
-            "Form always stays visible. Select up to 20 answer columns from loaded rows. CSV includes all answer fields matching the filters.",
+            "Form always stays visible. Select up to 20 answer columns from loaded rows. In a visible columns export, Values previews only selected answers. Export CSV includes all fields.",
           )}
         </p>
         <div className="flex flex-wrap gap-4">
@@ -381,7 +402,8 @@ export const SubmissionsTable = ({
                   type="checkbox"
                   checked={valueColumns.includes(key)}
                   disabled={
-                    !valueColumns.includes(key) && valueColumns.length >= 20
+                    !valueColumns.includes(key) &&
+                    valueColumns.length >= MAX_VISIBLE_ANSWERS
                   }
                   onChange={(event) =>
                     setValueColumns((current) =>
@@ -453,7 +475,7 @@ export const SubmissionsTable = ({
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs tracking-wide text-slate-500 uppercase">
-              {table.getHeaderGroups().map((headerGroup) => (
+              {headerGroups.map((headerGroup) => (
                 <tr key={headerGroup.id}>
                   {canEdit ? (
                     <th scope="col" className="w-px px-4 py-3">
