@@ -388,6 +388,8 @@ export const useLocalDraft = (
   };
   const validationRejected = () => {
     updateAttempt(undefined);
+    setConfirmNew(false);
+    setConfirmDiscard(false);
     clearSessionAttempt(slug, versionId);
     if (active.current) persist();
   };

@@ -314,6 +314,88 @@ describe("HostedForm local drafts", () => {
     expect(window.localStorage.getItem(key)).toBeNull();
   });
 
+  it("releases a full frozen retry without invalidating the edited choice or retaining stale warnings", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockRejectedValueOnce(new TypeError("Connection lost"))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              code: "OPTION_FULL",
+              fullOptions: { fieldKey: "shift", values: ["am"] },
+            },
+          }),
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(success());
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    render(
+      <HostedForm
+        compact
+        slug={identity.slug}
+        versionId={identity.versionId}
+        schema={{
+          ...schema,
+          fields: [
+            ...schema.fields,
+            {
+              id: "shift",
+              type: "select",
+              key: "shift",
+              label: "Shift",
+              width: "full",
+              required: true,
+              options: [
+                { value: "am", label: "Morning" },
+                { value: "pm", label: "Evening" },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+    const shift = screen.getByRole("combobox");
+    const submit = screen.getByRole("button", { name: "Send response" });
+    await user.click(screen.getByLabelText("Save answers on this device"));
+    await user.type(screen.getByLabelText("Name *"), "Ada");
+    await user.selectOptions(shift, "am");
+    await user.click(submit);
+    await screen.findByText("Your response could not be submitted");
+    await user.selectOptions(shift, "pm");
+    await user.click(
+      screen.getByRole("button", { name: "Start a new attempt" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Retry original attempt" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "Morning (full)" }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByText("Your response could not be submitted"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Confirm new attempt" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The original choice is full. Review your answers and submit again.",
+      ),
+    ).toBeVisible();
+    expect(shift).toHaveValue("pm");
+    expect(shift).not.toHaveAttribute("aria-invalid", "true");
+    expect(stored()).not.toHaveProperty("attempt");
+    await user.click(submit);
+    await screen.findByRole("heading", { name: "Response received" });
+    expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body)).values).toEqual({
+      name: "Ada",
+      shift: "pm",
+    });
+  });
+
   it("retains answers after definitive server validation and releases the rejected attempt", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()

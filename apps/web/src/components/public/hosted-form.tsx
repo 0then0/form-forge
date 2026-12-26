@@ -22,6 +22,7 @@ import { webRendererComponents } from "@/components/renderer-adapter";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useEmbedBridge } from "./use-embed-bridge";
 import { ClientApiError, readApiData } from "@/lib/client-api";
+import type { SubmissionErrorDetails } from "@/lib/errors";
 import {
   formatIntakeOpening,
   getPublicFormMessages,
@@ -71,6 +72,7 @@ export const HostedForm = ({
   compact: initialCompact = false,
   collectMetadata = false,
   closedMessage,
+  fullOptions: initialFullOptions,
   prefill,
   schema: initialSchema,
   slug,
@@ -79,6 +81,7 @@ export const HostedForm = ({
   compact?: boolean;
   collectMetadata?: boolean;
   closedMessage?: string | undefined;
+  fullOptions?: SubmissionErrorDetails["fullOptions"];
   prefill?: FormRendererProps["initialSelect"];
   schema: FormSchemaV1;
   slug: string;
@@ -88,13 +91,28 @@ export const HostedForm = ({
   // Keep the opened response bound to its original version and layout.
   const [{ compact, initialSelect, schema, versionId }] = useState(() => ({
     compact: initialCompact,
-    initialSelect: prefill,
+    initialSelect:
+      prefill &&
+      initialFullOptions?.fieldKey === prefill.fieldKey &&
+      initialFullOptions.values.includes(prefill.value)
+        ? undefined
+        : prefill,
     schema: initialSchema,
     versionId: initialVersionId,
   }));
   const language = schema.settings.language ?? DEFAULT_FORM_LANGUAGE;
   const { successAction, successMessage, successTitle } = schema.settings;
   const messages = getPublicFormMessages(language);
+  const [fullOptions, setFullOptions] = useState<
+    FormRendererProps["unavailableOptions"]
+  >(
+    () =>
+      initialFullOptions && {
+        ...initialFullOptions,
+        label: messages.full,
+        message: messages.optionFull,
+      },
+  );
   const [submitted, setSubmitted] = useState(false);
   const [retryError, setRetryError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -126,6 +144,22 @@ export const HostedForm = ({
       if (!(error instanceof ClientApiError))
         throw new FormSubmissionError(fallback);
       const details = error.submissionDetails;
+      if (
+        response.status === 409 &&
+        error.code === "OPTION_FULL" &&
+        details?.fullOptions
+      ) {
+        draft.validationRejected();
+        // A frozen retry may have different answers from the live form.
+        // Let the renderer decide whether the current selection is affected.
+        setFullOptions({
+          ...details.fullOptions,
+          label: messages.full,
+          message: messages.optionFull,
+          rejection: messages.originalOptionFull,
+        });
+        return;
+      }
       if (response.status === 409 && details?.closedIntake) {
         throw new FormSubmissionError(
           details.closedIntake.opensAt
@@ -226,7 +260,12 @@ export const HostedForm = ({
           {retryError}
         </p>
       ) : null}
-      {initialSelect && !draft.restoreAnswers ? (
+      {initialSelect &&
+      !draft.restoreAnswers &&
+      !(
+        fullOptions?.fieldKey === initialSelect.fieldKey &&
+        fullOptions.values.includes(initialSelect.value)
+      ) ? (
         <p className="mb-4 text-sm text-slate-600">
           {messages.prefilledAnswer}
         </p>
@@ -253,6 +292,7 @@ export const HostedForm = ({
               sending
             }
             initialSelect={initialSelect}
+            unavailableOptions={fullOptions}
             restoreAnswers={draft.restoreAnswers}
             onAnswersChange={draft.onAnswersChange}
           />

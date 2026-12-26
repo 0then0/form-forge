@@ -6,6 +6,10 @@ import { defaultThemeLabels } from "./theme";
 import { publicFormTranslations } from "./public-form-translations";
 
 const english = {
+  full: "full",
+  optionFull: "This option is full. Choose another option.",
+  originalOptionFull:
+    "The original choice is full. Review your answers and submit again.",
   closed: "This form is no longer accepting responses.",
   opens: (date: string) => `Responses open on ${date}.`,
   unavailable: "This form is unavailable.",
@@ -83,6 +87,10 @@ const messages: Record<FormLanguage, PublicFormMessages> = {
   ...publicFormTranslations,
   en: english,
   ru: {
+    full: "мест нет",
+    optionFull: "Все места заняты. Выберите другой вариант.",
+    originalOptionFull:
+      "Для первоначального варианта мест нет. Проверьте ответы и отправьте форму ещё раз.",
     closed: "Эта форма больше не принимает ответы.",
     opens: (date) => `Приём ответов начнётся ${date}.`,
     unavailable: "Эта форма недоступна.",

@@ -6,7 +6,7 @@ import {
 } from "@form-forge/form-schema";
 import { z } from "zod";
 import { formPolicyMutationSchema } from "./form-policy";
-import { submissionErrorDetailsSchema } from "./errors";
+import { fullOptionsSchema, submissionErrorDetailsSchema } from "./errors";
 import {
   MAX_SUBMISSIONS_PAGE_SIZE,
   submissionListQuerySchema,
@@ -52,7 +52,7 @@ const errors = Object.fromEntries(
     {
       description:
         status === 409
-          ? "Conflict: reused/deleted key, closed intake, concurrent mutation or active background work"
+          ? "Conflict: reused/deleted key, closed intake, full option (OPTION_FULL), concurrent mutation or active background work"
           : status === 429
             ? "Rate or quota exceeded; Retry-After is in seconds"
             : "Request failed",
@@ -233,6 +233,7 @@ export const openApiDocument = {
               required: ["closed", "opensAt", "closesAt", "message"],
               properties: {
                 closed: { type: "boolean" },
+                fullOptions: schema(fullOptionsSchema),
                 opensAt: { type: ["string", "null"], format: "date-time" },
                 closesAt: { type: ["string", "null"], format: "date-time" },
                 message: { type: "string" },

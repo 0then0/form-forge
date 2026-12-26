@@ -7,11 +7,18 @@ export type ErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "OPTION_FULL"
   | "VALIDATION_ERROR"
   | "RATE_LIMITED"
   | "INTERNAL_ERROR";
 
+export const fullOptionsSchema = z.object({
+  fieldKey: z.string(),
+  values: z.array(z.string()),
+});
+
 export const submissionErrorDetailsSchema = z.object({
+  fullOptions: fullOptionsSchema.optional(),
   fieldIssues: submissionFieldIssuesSchema
     .describe(
       "Stable validation codes and parameters, grouped by field key or _root.",

@@ -26,8 +26,12 @@ import { AppError, notFoundError } from "@/lib/errors";
 import { requireUuidParam } from "@/lib/route-params";
 import {
   formPolicyMutationSchema,
+  type FormPolicy,
   invalidIntakeWindow,
+  invalidOptionsError,
   isValidIntakeWindow,
+  optionHistoryError,
+  type OptionSeats,
 } from "@/lib/form-policy";
 import { slugify } from "@/lib/slug";
 
@@ -624,6 +628,61 @@ export const permanentlyDeleteForm = async (
   });
 };
 
+const updateOptionSeats = async (
+  tx: Pick<typeof db, "select">,
+  form: typeof forms.$inferSelect,
+  limits: FormPolicy["optionLimits"],
+): Promise<OptionSeats | null | undefined> => {
+  if (limits === undefined) return undefined;
+  const previous = form.optionSeats;
+  if (limits === null) {
+    if (!previous || !form.acceptedCount) return null;
+    return {
+      fieldKey: previous.fieldKey,
+      options: previous.options.map((option) => ({ ...option, limit: null })),
+    };
+  }
+  if (form.acceptedCount && previous?.fieldKey !== limits.fieldKey)
+    throw new AppError("CONFLICT", optionHistoryError, 409);
+
+  const [version] = form.publishedVersionId
+    ? await tx
+        .select({ schema: formVersions.schema })
+        .from(formVersions)
+        .where(
+          and(
+            eq(formVersions.formId, form.id),
+            eq(formVersions.id, form.publishedVersionId),
+          ),
+        )
+    : [];
+  const field = version?.schema.fields.find(
+    ({ key }) => key === limits.fieldKey,
+  );
+  const values = new Set(limits.options.map(({ value }) => value));
+  if (
+    field?.type !== "select" ||
+    values.size !== limits.options.length ||
+    values.size !== field.options.length ||
+    field.options.some(({ value }) => !values.has(value))
+  )
+    throw new AppError("VALIDATION_ERROR", invalidOptionsError, 422);
+
+  // Keep quotas for older versions, even when a value leaves the latest schema.
+  const saved = new Map(
+    previous?.fieldKey === field.key
+      ? previous.options.map((option) => [option.value, option])
+      : [],
+  );
+  for (const option of limits.options) {
+    saved.set(option.value, {
+      ...option,
+      acceptedCount: saved.get(option.value)?.acceptedCount ?? 0,
+    });
+  }
+  return { fieldKey: field.key, options: [...saved.values()] };
+};
+
 // Operational settings never rewrite an immutable published schema or a draft revision.
 export const updateFormPolicy = async (
   workspaceSlug: string,
@@ -656,10 +715,13 @@ export const updateFormPolicy = async (
         "policy.opensAt": [invalidIntakeWindow],
       });
     }
+    const { optionLimits, ...general } = policy;
+    const optionSeats = await updateOptionSeats(tx, form, optionLimits);
     const [updated] = await tx
       .update(forms)
       .set({
-        ...policy,
+        ...general,
+        optionSeats,
         opensAt: opensAt ? new Date(opensAt) : null,
         closesAt: policy.closesAt ? new Date(policy.closesAt) : null,
         policyUpdatedAt: nextDraftRevision(form.policyUpdatedAt),
@@ -678,6 +740,7 @@ export const updateFormPolicy = async (
         opensAt: updated?.opensAt?.toISOString() ?? null,
         closesAt: policy.closesAt,
         maxAccepted: policy.maxAccepted,
+        optionFieldKey: updated?.optionSeats?.fieldKey ?? null,
       },
     });
     return updated;

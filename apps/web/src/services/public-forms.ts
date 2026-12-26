@@ -4,6 +4,8 @@ import {
   formSchemaV1Schema,
   normalizeSubmission,
   submissionRequestSchema,
+  type FormSchemaV1,
+  type NormalizedSubmission,
   type SubmissionRequest,
 } from "@form-forge/form-schema";
 import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
@@ -27,7 +29,7 @@ import {
   MAX_DAILY_DELIVERIES,
 } from "@/lib/usage-policy";
 import { consumeUsage, consumeSubmissionRate } from "./usage";
-import { getIntakeState } from "@/lib/form-policy";
+import { getIntakeState, type OptionSeats } from "@/lib/form-policy";
 import {
   formatIntakeOpening,
   getPublicFormMessages,
@@ -37,6 +39,56 @@ import { hashDeletedSubmissionKey } from "@/lib/deleted-submission-key";
 const hashFingerprint = (value: string): string =>
   createHmac("sha256", env.FINGERPRINT_SECRET).update(value).digest("hex");
 
+const getFullOptions = (seats: OptionSeats | null, schema: FormSchemaV1) => {
+  if (!seats) return;
+  const field = schema.fields.find(({ key }) => key === seats.fieldKey);
+  if (field?.type !== "select") return;
+  const full = new Set(
+    seats.options
+      .filter(
+        ({ limit, acceptedCount }) => limit !== null && acceptedCount >= limit,
+      )
+      .map(({ value }) => value),
+  );
+  return {
+    fieldKey: field.key,
+    values: field.options
+      .map(({ value }) => value)
+      .filter((value) => full.has(value)),
+  };
+};
+
+// Only called with the locked form and the submitted version's validated field keys.
+const reserveOption = (
+  seats: OptionSeats | null,
+  schema: FormSchemaV1,
+  received: NormalizedSubmission,
+) => {
+  if (!seats) return;
+  const value = received[seats.fieldKey];
+  if (typeof value !== "string") return;
+  const fullOptions = getFullOptions(seats, schema);
+  if (!fullOptions) return;
+  if (fullOptions.values.includes(value)) {
+    const message = "This option is full. Choose another option.";
+    throw new AppError(
+      "OPTION_FULL",
+      message,
+      409,
+      {
+        [seats.fieldKey]: [message],
+      },
+      undefined,
+      { fullOptions },
+    );
+  }
+  // New and unlimited values also need a lifetime count for later policy edits.
+  const selected = seats.options.find((option) => option.value === value);
+  if (selected) selected.acceptedCount++;
+  else seats.options.push({ value, limit: null, acceptedCount: 1 });
+  return seats;
+};
+
 export const getPublishedForm = async (slug: string, versionId?: string) => {
   const [form] = await db
     .select({
@@ -45,6 +97,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
       closesAt: forms.closesAt,
       maxAccepted: forms.maxAccepted,
       acceptedCount: forms.acceptedCount,
+      optionSeats: forms.optionSeats,
       closedMessage: forms.closedMessage,
       collectMetadata: forms.collectMetadata,
       id: forms.id,
@@ -82,6 +135,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
   if (!version) throw notFoundError("Published form version not found");
   const schema = formSchemaV1Schema.parse(version.schema);
   const intake = getIntakeState(form, new Date(form.epochMs));
+  const fullOptions = getFullOptions(form.optionSeats, schema);
 
   return {
     form: {
@@ -91,6 +145,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
       collectMetadata: form.collectMetadata,
     },
     intake: {
+      ...(fullOptions ? { fullOptions } : {}),
       closed: intake.status !== "open",
       opensAt: form.opensAt?.toISOString() ?? null,
       closesAt: form.closesAt?.toISOString() ?? null,
@@ -275,6 +330,11 @@ export const receiveSubmission = async ({
       );
     }
 
+    const optionSeats = reserveOption(
+      activeForm.optionSeats,
+      published.version.schema,
+      normalized.receivedValues,
+    );
     if (activeForm.collectMetadata) {
       await enforceSubmissionRate(tx, published.form.id, fingerprintHash);
     }
@@ -360,7 +420,7 @@ export const receiveSubmission = async ({
 
     await tx
       .update(forms)
-      .set({ acceptedCount: sql`${forms.acceptedCount} + 1` })
+      .set({ acceptedCount: sql`${forms.acceptedCount} + 1`, optionSeats })
       .where(eq(forms.id, published.form.id));
     await tx.insert(submissionEvents).values({
       data: { formVersionId: published.version.id },

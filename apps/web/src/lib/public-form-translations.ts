@@ -6,6 +6,10 @@ export const publicFormTranslations: Record<
   PublicFormMessages
 > = {
   es: {
+    full: "sin plazas",
+    originalOptionFull:
+      "No quedan plazas para la opción original. Revisa tus respuestas y vuelve a enviarlas.",
+    optionFull: "No quedan plazas para esta opción. Elige otra.",
     closed: "Este formulario ya no acepta respuestas.",
     opens: (date) => `Podrás responder a partir del ${date}.`,
     unavailable: "Este formulario no está disponible.",
@@ -83,6 +87,10 @@ export const publicFormTranslations: Record<
       "Tu respuesta se envió, pero no se pudo eliminar la copia local. Borra los datos del sitio en este dispositivo cuando el almacenamiento vuelva a estar disponible.",
   },
   de: {
+    full: "ausgebucht",
+    originalOptionFull:
+      "Die ursprüngliche Option ist ausgebucht. Prüfe deine Antworten und sende sie erneut.",
+    optionFull: "Diese Option ist ausgebucht. Wähle eine andere Option.",
     closed: "Dieses Formular nimmt keine Antworten mehr an.",
     opens: (date) => `Antworten sind ab ${date} möglich.`,
     unavailable: "Dieses Formular ist nicht verfügbar.",
@@ -163,6 +171,11 @@ export const publicFormTranslations: Record<
       "Ihre Antwort wurde gesendet, ihre lokale Kopie konnte aber nicht gelöscht werden. Entfernen Sie die Websitedaten auf diesem Gerät, sobald der Speicher wieder verfügbar ist.",
   },
   fr: {
+    full: "complet",
+    originalOptionFull:
+      "L’option initiale est complète. Vérifiez vos réponses et renvoyez le formulaire.",
+    optionFull:
+      "Il ne reste aucune place pour cette option. Choisissez-en une autre.",
     closed: "Ce formulaire n’accepte plus de réponses.",
     opens: (date) => `Vous pourrez répondre à partir du ${date}.`,
     unavailable: "Ce formulaire est indisponible.",
@@ -239,6 +252,10 @@ export const publicFormTranslations: Record<
       "Votre réponse a été envoyée, mais sa copie locale n’a pas pu être supprimée. Effacez les données du site sur cet appareil quand le stockage sera de nouveau disponible.",
   },
   ja: {
+    full: "満席",
+    originalOptionFull:
+      "最初の選択肢は満席です。回答を確認して再送信してください。",
+    optionFull: "この選択肢は満席です。別の選択肢を選んでください。",
     closed: "このフォームの回答受付は終了しました。",
     opens: (date) => `${date}から回答を受け付けます。`,
     unavailable: "このフォームは利用できません。",
@@ -315,6 +332,10 @@ export const publicFormTranslations: Record<
       "回答は送信されましたが、端末のコピーを削除できませんでした。ストレージが利用できるようになったら、この端末のサイトデータを削除してください。",
   },
   "pt-BR": {
+    full: "sem vagas",
+    originalOptionFull:
+      "Não há mais vagas para a opção original. Confira suas respostas e envie novamente.",
+    optionFull: "Não há mais vagas para esta opção. Escolha outra.",
     closed: "Este formulário não aceita mais respostas.",
     opens: (date) => `O formulário aceitará respostas a partir de ${date}.`,
     unavailable: "Este formulário está indisponível.",

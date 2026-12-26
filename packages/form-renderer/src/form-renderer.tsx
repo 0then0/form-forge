@@ -29,6 +29,15 @@ export type FormRendererProps = {
   components?: Partial<RendererComponents>;
   disabled?: boolean;
   initialSelect?: { fieldKey: string; value: string } | undefined;
+  unavailableOptions?:
+    | {
+        fieldKey: string;
+        values: string[];
+        label: string;
+        message: string;
+        rejection?: string;
+      }
+    | undefined;
   restoreAnswers?: { revision: string; answers: unknown } | undefined;
   onAnswersChange?: ((answers: NormalizedSubmission) => void) | undefined;
   onRestoreResult?: ((result: { droppedKeys: string[] }) => void) | undefined;
@@ -73,6 +82,7 @@ export const FormRenderer = ({
   components,
   disabled = false,
   initialSelect,
+  unavailableOptions,
   onSubmit,
   onAnswersChange,
   onRestoreResult,
@@ -91,6 +101,7 @@ export const FormRenderer = ({
     clearErrors,
     control,
     formState: { errors, isSubmitting },
+    getValues,
     handleSubmit,
     register,
     reset,
@@ -131,19 +142,43 @@ export const FormRenderer = ({
   }, [prefill, reset]);
 
   useEffect(() => {
-    if (!restoreAnswers || restoredRevision.current === restoreAnswers.revision)
-      return;
-    restoredRevision.current = restoreAnswers.revision;
-    const result = sanitizePartialAnswers(schema, restoreAnswers.answers);
-    // Keep the original empty defaults. Restored values must not become field
-    // defaults that reappear after shouldUnregister removes a hidden control.
-    reset({}, { keepDefaultValues: true, keepFieldsRef: true });
-    for (const [key, value] of Object.entries(result.answers))
-      setValue(key, value);
-    setServerError(undefined);
-    restoring.current = true;
-    onRestoreResult?.({ droppedKeys: result.droppedKeys });
-  }, [onRestoreResult, reset, restoreAnswers, schema, setValue]);
+    if (
+      restoreAnswers &&
+      restoredRevision.current !== restoreAnswers.revision
+    ) {
+      restoredRevision.current = restoreAnswers.revision;
+      const result = sanitizePartialAnswers(schema, restoreAnswers.answers);
+      // Keep the original empty defaults. Restored values must not become field
+      // defaults that reappear after shouldUnregister removes a hidden control.
+      reset({}, { keepDefaultValues: true, keepFieldsRef: true });
+      for (const [key, value] of Object.entries(result.answers))
+        setValue(key, value);
+      setServerError(undefined);
+      restoring.current = true;
+      onRestoreResult?.({ droppedKeys: result.droppedKeys });
+    }
+
+    // Read the live selection after restoration, without changing a frozen retry.
+    if (!unavailableOptions) return;
+    const { fieldKey, values, message } = unavailableOptions;
+    const selected = getValues(fieldKey);
+    if (typeof selected === "string" && values.includes(selected)) {
+      setServerError(undefined);
+      setValue(fieldKey, "");
+      setError(fieldKey, { type: "server", message });
+    } else if (unavailableOptions.rejection) {
+      setServerError(unavailableOptions.rejection);
+    }
+  }, [
+    getValues,
+    onRestoreResult,
+    reset,
+    restoreAnswers,
+    schema,
+    setError,
+    setValue,
+    unavailableOptions,
+  ]);
 
   useEffect(() => {
     if (restoring.current) {
@@ -221,6 +256,11 @@ export const FormRenderer = ({
               disabled={disabled || isSubmitting}
               error={getFieldError(errors, field.key)}
               field={field}
+              unavailable={
+                unavailableOptions?.fieldKey === field.key
+                  ? unavailableOptions
+                  : undefined
+              }
               register={register}
               selectOption={messages.selectOption}
             />
@@ -240,6 +280,7 @@ type RenderedFieldProps = {
   disabled: boolean;
   error?: string | undefined;
   field: FormField;
+  unavailable: FormRendererProps["unavailableOptions"];
   register: ReturnType<typeof useForm<FormValues>>["register"];
   selectOption: string;
 };
@@ -250,6 +291,7 @@ const RenderedField = ({
   disabled,
   error,
   field,
+  unavailable,
   register,
   selectOption,
 }: RenderedFieldProps) => {
@@ -294,11 +336,15 @@ const RenderedField = ({
           defaultValue={defaultSelectValue}
         >
           <option value="">{field.placeholder ?? selectOption}</option>
-          {field.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
+          {field.options.map((option) => {
+            const full = unavailable?.values.includes(option.value);
+            return (
+              <option key={option.value} value={option.value} disabled={full}>
+                {option.label}
+                {full ? ` (${unavailable?.label})` : ""}
+              </option>
+            );
+          })}
         </components.Select>
       );
       break;

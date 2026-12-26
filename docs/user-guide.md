@@ -191,6 +191,7 @@ Open **Intake and privacy** in the form editor to:
 - pause or resume the form;
 - schedule opening and closing times in UTC;
 - set a maximum number of accepted responses;
+- limit places for each option of one published dropdown;
 - customize the message shown when the form is closed.
 
 Leave a time or the maximum empty to omit that limit. The opening time must be
@@ -216,6 +217,31 @@ count and the response itself are written in one transaction under a lock on the
 form. Retrying a successful submission with the same idempotency key returns the
 existing response and does not take another place or consume quota. Deleting a
 response does not lower the accepted count or return quota.
+
+### Places per option
+
+For two shifts with 15 places each, publish a dropdown called **Shift** with
+**Morning** and **Evening** options. To avoid receiving answers during setup,
+pause responses before publishing. In **Intake and privacy**, choose **Shift**
+under **Limit places by option**, enter `15` for each option and save. Resume
+responses when ready. Refresh the editor to see the places taken per option.
+The form-wide maximum still applies, even if a shift has free places.
+
+Choose the field **before the first accepted response**. After that, you cannot
+start tracking or switch fields, even if all responses were deleted. Deleted
+answers cannot be reconstructed. Leave a limit blank for unlimited places.
+The count keeps increasing while the limit is off. Deleting a response or
+turning the limit back on never frees a place.
+
+All published versions share the counts. Keep the field key and option
+`value` unchanged when renaming labels. Use a nonblank value for each option
+you want to limit. New values start without a limit.
+A response uses no option place if the dropdown is absent, hidden by a rule
+or left unanswered. It still counts toward the form-wide maximum.
+
+The public page and iframe mark full options and disable them. If the last
+morning place goes to someone else while the form is open, the visitor can
+choose evening and submit again with their other answers intact.
 
 ## Privacy and source metadata
 

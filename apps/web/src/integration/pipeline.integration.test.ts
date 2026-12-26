@@ -34,6 +34,7 @@ vi.mock("@/auth/session", () => ({
 }));
 
 import { POST as submitRoute } from "../../app/api/forms/[slug]/submit/route";
+import { PUT as policyRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/[formId]/policy/route";
 import { GET as exportRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/[formId]/template/route";
 import { POST as importRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/import/route";
 import { POST as previewRoute } from "../../app/api/admin/workspaces/[workspaceSlug]/forms/import/preview/route";
@@ -2917,6 +2918,313 @@ integration("submission and delivery pipeline", () => {
         .from(outboxEvents)
         .where(eq(outboxEvents.type, "delivery.requested")),
     ).toMatchObject([{ status: "sent" }]);
+  });
+
+  const shiftLimits = (morning: number | null) => ({
+    fieldKey: "shift",
+    options: [
+      { value: "am", limit: morning },
+      { value: "pm", limit: 15 },
+    ],
+  });
+
+  const shifts = async (withoutField = false) => {
+    const { user, workspace } = await seedWorkspace("owner");
+    const registration = schema();
+    const shift = {
+      id: crypto.randomUUID(),
+      type: "select" as const,
+      key: "shift",
+      webhookKey: "session",
+      label: "Shift",
+      width: "full" as const,
+      required: true,
+      visibility: {
+        fieldKey: "name",
+        operator: "notEquals" as const,
+        value: "Remote",
+      },
+      options: [
+        { label: "Morning", value: "am" },
+        { label: "Evening", value: "pm" },
+      ],
+    };
+    registration.fields.push(shift);
+    const { form, version } = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+      formSchema: withoutField ? schema() : registration,
+    });
+    if (!version) throw new Error("Missing version");
+    const configure = async (
+      optionLimits: unknown,
+      maxAccepted: number | null = null,
+    ) => {
+      const [current] = await db
+        .select()
+        .from(forms)
+        .where(eq(forms.id, form.id));
+      if (!current) throw new Error("Missing form");
+      return updateFormPolicy(workspace.slug, form.id, {
+        expectedRevision: current.policyUpdatedAt.toISOString(),
+        policy: {
+          paused: false,
+          collectMetadata: false,
+          closesAt: null,
+          closedMessage: "",
+          maxAccepted,
+          optionLimits,
+        },
+      });
+    };
+    const publish = () =>
+      publishForm(workspace.slug, form.id, {
+        expectedRevision: form.updatedAt.toISOString(),
+        schema: {
+          ...registration,
+          fields: [
+            ...registration.fields.slice(0, 1),
+            {
+              ...shift,
+              options: [
+                { label: "Early shift", value: "am" },
+                { label: "Evening", value: "pm" },
+              ],
+            },
+          ],
+        },
+      });
+    const send = (
+      idempotencyKey: string,
+      value = "am",
+      versionId = version.id,
+      name = "Ada",
+    ) =>
+      receiveSubmission({
+        slug: form.slug,
+        idempotencyKey,
+        input: { versionId, values: { name, shift: value } },
+      });
+    return { workspace, form, version, configure, publish, send };
+  };
+
+  test("serializes the last option place across versions before spending either daily quota", async () => {
+    const { workspace, form, version, configure, publish, send } =
+      await shifts();
+    await configure(shiftLimits(15), 16);
+    await db.insert(webhookEndpoints).values({
+      formId: form.id,
+      name: "Registration",
+      url: "https://example.com",
+      secretCiphertext: encryptWebhookSecret("test"),
+    });
+    for (let index = 0; index < 14; index++) await send(`early-${index}`);
+    const second = await publish();
+    const versions = [version.id, second.id];
+    const results = await Promise.allSettled(
+      versions.map((id) => send(id, "am", id)),
+    );
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    expect(
+      results.find((result) => result.status === "rejected"),
+    ).toMatchObject({
+      reason: {
+        status: 409,
+        code: "OPTION_FULL",
+        submissionDetails: {
+          fullOptions: { fieldKey: "shift", values: ["am"] },
+        },
+      },
+    });
+    const [saved] = await db
+      .select()
+      .from(submissions)
+      .where(inArray(submissions.idempotencyKey, versions));
+    if (!saved) throw new Error("Missing response");
+    expect(saved.normalizedValues).toEqual({ name: "Ada", session: "am" });
+    expect(await send(saved.idempotencyKey, "am", saved.formVersionId)).toEqual(
+      { duplicate: true, id: saved.id },
+    );
+    await expect(
+      send(saved.idempotencyKey, "pm", saved.formVersionId),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await db.select().from(submissions)).toHaveLength(15);
+    const events = await db.select().from(outboxEvents);
+    expect(events).toHaveLength(15);
+    expect(events).toContainEqual(
+      expect.objectContaining({ aggregateId: saved.id }),
+    );
+    expect(await db.select().from(usageBuckets)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: `submissions:${workspace.id}`,
+          count: 15,
+        }),
+        expect.objectContaining({
+          key: `deliveries:${workspace.id}`,
+          count: 15,
+        }),
+      ]),
+    );
+    expect(await db.select().from(forms)).toMatchObject([
+      {
+        acceptedCount: 15,
+        optionSeats: {
+          fieldKey: "shift",
+          options: [
+            { value: "am", acceptedCount: 15 },
+            { value: "pm", acceptedCount: 0 },
+          ],
+        },
+      },
+    ]);
+    for (const id of versions) {
+      expect((await getPublishedForm(form.slug, id)).intake).toMatchObject({
+        closed: false,
+        fullOptions: { fieldKey: "shift", values: ["am"] },
+      });
+    }
+    const loser = saved.formVersionId === version.id ? second.id : version.id;
+    expect(await send(loser, "pm", loser)).toMatchObject({ duplicate: false });
+    await expect(send("free-evening", "pm")).rejects.toMatchObject({
+      status: 409,
+      submissionDetails: { closedIntake: { customMessage: null } },
+    });
+  });
+
+  test("ignores absent and hidden selections and counts validated answers only", async () => {
+    const { form, version, publish, configure, send } = await shifts(true);
+    const second = await publish();
+    await configure(shiftLimits(1));
+    await receiveSubmission({
+      slug: form.slug,
+      idempotencyKey: "old",
+      input: { versionId: version.id, values: { name: "Ada" } },
+    });
+    await send("hidden", "am", second.id, "Remote");
+    await expect(send("made-up", "other", second.id)).rejects.toMatchObject({
+      status: 422,
+    });
+    await send("visible", "am", second.id);
+    await send("hidden-full", "am", second.id, "Remote");
+    expect(await db.select().from(forms)).toMatchObject([
+      {
+        acceptedCount: 4,
+        optionSeats: { options: [{ acceptedCount: 1 }, { acceptedCount: 0 }] },
+      },
+    ]);
+  });
+
+  test("retains option counts through deletion, removal of limits and re-enabling", async () => {
+    const { workspace, configure, send } = await shifts();
+    await configure(shiftLimits(1));
+    const first = await send("first");
+    await deleteSubmission(workspace.slug, first.id, first.id);
+    await expect(send("second")).rejects.toMatchObject({ code: "OPTION_FULL" });
+    await configure(null);
+    await send("second");
+    await configure(shiftLimits(null));
+    await send("third");
+    await configure(shiftLimits(3));
+    await configure(undefined);
+    await expect(send("fourth")).rejects.toMatchObject({ code: "OPTION_FULL" });
+    await configure(shiftLimits(4));
+    await send("fourth");
+  });
+
+  test("rejects limits for blank answers and accepts a full dropdown of escaped Unicode values", async () => {
+    const { user, workspace } = await seedWorkspace("editor");
+    const options = Array.from({ length: 100 }, (_, index) => ({
+      label: String(index),
+      value: index ? "名".repeat(117) + index : " ",
+    }));
+    const registration = schema();
+    registration.fields.push({
+      id: crypto.randomUUID(),
+      key: "shift",
+      label: "Shift",
+      type: "select",
+      width: "full",
+      required: false,
+      options,
+    });
+    const { form } = await seedForm({
+      userId: user.id,
+      workspaceId: workspace.id,
+      formSchema: registration,
+    });
+    const { policyUpdatedAt } = await getForm(workspace.slug, form.id);
+    const body = (blankLimit: number | null) =>
+      JSON.stringify({
+        expectedRevision: policyUpdatedAt.toISOString(),
+        policy: {
+          collectMetadata: false,
+          paused: false,
+          closesAt: null,
+          maxAccepted: null,
+          closedMessage: "",
+          optionLimits: {
+            fieldKey: "shift",
+            options: options.map(({ value }, index) => ({
+              value,
+              limit: index ? 15 : blankLimit,
+            })),
+          },
+        },
+      });
+    const put = (data: string) =>
+      policyRoute(
+        new Request("http://localhost/policy", { method: "PUT", body: data }),
+        {
+          params: Promise.resolve({
+            workspaceSlug: workspace.slug,
+            formId: form.id,
+          }),
+        },
+      );
+    expect((await put(body(1))).status).toBe(422);
+    const escaped = body(null).replaceAll("名", "\\u540d");
+    expect((await put(" ".repeat(100_000) + escaped)).status).toBe(413);
+    const saved = await put(escaped);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).data.optionSeats.options).toHaveLength(100);
+  });
+
+  test("validates the published select and forbids first tracking after deletion", async () => {
+    const { workspace, configure, send } = await shifts();
+    for (const optionLimits of [
+      { ...shiftLimits(1), fieldKey: "name" },
+      { ...shiftLimits(1), fieldKey: "missing" },
+      {
+        ...shiftLimits(1),
+        options: [
+          { value: "am", limit: 1 },
+          { value: "am", limit: 1 },
+        ],
+      },
+      {
+        ...shiftLimits(1),
+        options: [
+          { value: "am", limit: null },
+          { value: "extra", limit: 1 },
+        ],
+      },
+    ])
+      await expect(configure(optionLimits)).rejects.toMatchObject({
+        status: 422,
+      });
+    for (const limit of [0, -1, 1.5])
+      await expect(configure(shiftLimits(limit))).rejects.toThrow();
+    const first = await send("before");
+    await deleteSubmission(workspace.slug, first.id, first.id);
+    await expect(configure(shiftLimits(1))).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await db.select().from(forms)).toMatchObject([
+      { acceptedCount: 1, optionSeats: null },
+    ]);
   });
 
   test("admission serializes the last place, preserves duplicates, and closes old versions immediately", async () => {

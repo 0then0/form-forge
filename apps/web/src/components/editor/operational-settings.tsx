@@ -1,6 +1,7 @@
 "use client";
 
 import { useUiTranslation } from "@/lib/i18n/client";
+import type { SelectField } from "@form-forge/form-schema";
 import {
   Alert,
   Button,
@@ -8,6 +9,7 @@ import {
   CardContent,
   Input,
   Label,
+  Select,
   Textarea,
 } from "@form-forge/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -15,9 +17,16 @@ import { useState } from "react";
 import {
   invalidIntakeWindow,
   isValidIntakeWindow,
+  optionHistoryError,
+  type OptionSeats,
   type FormPolicy,
 } from "@/lib/form-policy";
 import { readApiData } from "@/lib/client-api";
+
+type SeatCounts = {
+  acceptedCount: number;
+  optionSeats: OptionSeats | null;
+};
 
 export const OperationalSettings = ({
   canEdit,
@@ -25,19 +34,27 @@ export const OperationalSettings = ({
   workspaceSlug,
   initialPolicy,
   initialRevision,
-  acceptedCount,
-}: {
+  acceptedCount: initialCount,
+  optionSeats: initialSeats,
+  selectFields,
+}: SeatCounts & {
   canEdit: boolean;
   formId: string;
   workspaceSlug: string;
   initialPolicy: FormPolicy;
   initialRevision: string;
-  acceptedCount: number;
+  selectFields: SelectField[];
 }) => {
   const { t } = useUiTranslation();
   const [policy, setPolicy] = useState(initialPolicy);
   const [revision, setRevision] = useState(initialRevision);
   const [saved, setSaved] = useState(false);
+  const [counts, setCounts] = useState<SeatCounts>();
+  const acceptedCount = Math.max(initialCount, counts?.acceptedCount ?? 0);
+  const optionSeats =
+    counts && counts.acceptedCount >= initialCount
+      ? counts.optionSeats
+      : initialSeats;
   const invalidWindow = !isValidIntakeWindow(policy);
   const change = (patch: Partial<FormPolicy>) => {
     setSaved(false);
@@ -45,7 +62,7 @@ export const OperationalSettings = ({
   };
   const mutation = useMutation({
     mutationFn: async () =>
-      readApiData<{ policyUpdatedAt: string }>(
+      readApiData<SeatCounts & { policyUpdatedAt: string }>(
         await fetch(
           `/api/admin/workspaces/${workspaceSlug}/forms/${formId}/policy`,
           {
@@ -58,6 +75,11 @@ export const OperationalSettings = ({
       ),
     onSuccess: (result) => {
       setRevision(result.policyUpdatedAt);
+      setCounts({
+        acceptedCount: result.acceptedCount,
+        optionSeats: result.optionSeats,
+      });
+      setPolicy((current) => ({ ...current, optionLimits: undefined }));
       setSaved(true);
     },
   });
@@ -174,6 +196,13 @@ export const OperationalSettings = ({
                 "Deletion does not free a place or return daily quota. Leave a time or the maximum blank to omit that limit.",
               )}
             </p>
+            <OptionLimits
+              fields={selectFields}
+              seats={optionSeats}
+              locked={acceptedCount > 0}
+              edited={policy.optionLimits}
+              onChange={(optionLimits) => change({ optionLimits })}
+            />
             <div className="space-y-2 sm:col-span-2">
               <Label htmlFor="intake-message">
                 {t("Closed intake message")}
@@ -210,5 +239,116 @@ export const OperationalSettings = ({
         </form>
       </CardContent>
     </Card>
+  );
+};
+
+const OptionLimits = ({
+  fields,
+  seats,
+  locked,
+  edited,
+  onChange,
+}: {
+  fields: SelectField[];
+  seats: OptionSeats | null;
+  locked: boolean;
+  edited: FormPolicy["optionLimits"];
+  onChange: (limits: FormPolicy["optionLimits"]) => void;
+}) => {
+  const { t } = useUiTranslation();
+  const current = edited === undefined ? seats : edited;
+  const field = fields.find(({ key }) => key === current?.fieldKey);
+  const options = field?.options.map(({ value, label }) => ({
+    value,
+    label,
+    limit: current?.options.find((item) => item.value === value)?.limit ?? null,
+    acceptedCount:
+      seats?.fieldKey === field.key
+        ? (seats.options.find((item) => item.value === value)?.acceptedCount ??
+          0)
+        : 0,
+  }));
+  return (
+    <div className="grid min-w-0 gap-3 sm:col-span-2 sm:grid-cols-2">
+      <div className="min-w-0 space-y-2 sm:col-span-2">
+        <Label htmlFor="option-field">{t("Limit places by option")}</Label>
+        <Select
+          id="option-field"
+          aria-describedby="option-help"
+          disabled={locked || (!fields.length && !current)}
+          value={current?.fieldKey ?? ""}
+          onChange={(event) => {
+            const selected = fields.find(
+              ({ key }) => key === event.target.value,
+            );
+            onChange(
+              selected
+                ? {
+                    fieldKey: selected.key,
+                    options: selected.options.map(({ value }) => ({
+                      value,
+                      limit: null,
+                    })),
+                  }
+                : null,
+            );
+          }}
+        >
+          <option value="">{t("No field selected")}</option>
+          {current && !field ? (
+            <option value={current.fieldKey}>{current.fieldKey}</option>
+          ) : null}
+          {fields.map(({ key, label }) => (
+            <option key={key} value={key}>
+              {label} ({key})
+            </option>
+          ))}
+        </Select>
+        <p id="option-help" className="text-sm text-slate-600">
+          {t(optionHistoryError)}{" "}
+          {field
+            ? t("Leave a limit blank for unlimited places. Counting continues.")
+            : null}
+          {!fields.length || (current && !field)
+            ? t("Publish a dropdown field to set limits for its options.")
+            : null}
+        </p>
+      </div>
+      {field &&
+        options?.map((option, index) => (
+          <div key={option.value} className="min-w-0 space-y-2 wrap-anywhere">
+            <Label htmlFor={`option-limit-${index}`}>
+              {option.label} ({option.value})
+            </Label>
+            <Input
+              type="number"
+              min="1"
+              max="2147483647"
+              step="1"
+              id={`option-limit-${index}`}
+              disabled={!option.value.trim()}
+              aria-describedby={`option-count-${index}`}
+              value={option.limit ?? ""}
+              onChange={(event) => {
+                const next = event.target.value
+                  ? event.target.valueAsNumber
+                  : null;
+                onChange({
+                  fieldKey: field.key,
+                  options: options.map(({ value, limit }) => ({
+                    value,
+                    limit: value === option.value ? next : limit,
+                  })),
+                });
+              }}
+            />
+            <p className="text-sm text-slate-600" id={`option-count-${index}`}>
+              {option.value.trim()
+                ? t("Places taken: {count}", { count: option.acceptedCount })
+                : t("Enter a label and value for every option.")}
+            </p>
+          </div>
+        ))}
+    </div>
   );
 };

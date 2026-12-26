@@ -1,4 +1,5 @@
 import type { FormSchemaV1 } from "@form-forge/form-schema";
+import type { OptionSeats } from "../lib/form-policy";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -154,6 +155,7 @@ export const forms = pgTable(
     closesAt: timestamp("closes_at", { withTimezone: true }),
     maxAccepted: integer("max_accepted"),
     acceptedCount: integer("accepted_count").default(0).notNull(),
+    optionSeats: jsonb("option_seats").$type<OptionSeats>(),
     closedMessage: varchar("closed_message", { length: 500 })
       .default("")
       .notNull(),

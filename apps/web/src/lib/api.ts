@@ -16,6 +16,8 @@ type ErrorBody = {
 // These limits cover the domain maxima even when JSON uses six-byte Unicode
 // escapes, while still bounding memory before parsing.
 export const MAX_FORM_SCHEMA_BODY_BYTES = 16_000_000;
+// 100 values of 120 escaped code units, the closure message and policy fields.
+export const MAX_FORM_POLICY_BODY_BYTES = 96 * 1024;
 export const MAX_SUBMISSION_BODY_BYTES = 8_000_000;
 
 const zodFieldErrors = (error: ZodError): Record<string, string[]> => {

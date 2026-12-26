@@ -7,6 +7,12 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Set separate place limits for the options of one published dropdown before
+  the first response. Counts span all versions. Visitors can choose another
+  option if the last place is taken while they fill out the form.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added

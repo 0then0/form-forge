@@ -38,7 +38,7 @@ Use a new idempotency key for each new response, and reuse the same key when
 retrying that response after a network failure:
 
 - An identical retry returns `200` with `duplicate: true`.
-- Reusing a key with different values or a different version returns `409`.
+- Reusing an accepted key with different values or a different version returns `409`.
 - Replaying the key of a response that an owner deleted returns `409` for 30
   days; see [deleting a response](user-guide.md#deleting-a-response).
 
@@ -60,6 +60,45 @@ Omit it to preserve the stored opening time or send `null` to clear it. When
 both times are set, the opening time must be strictly earlier than the closing
 time.
 
+### Places per option
+
+When a dropdown is tracked, `data.intake.fullOptions` on the public GET
+identifies the field by its schema key and lists full option values, for
+example `{ "fieldKey": "shift", "values": ["morning"] }`. Disable those values.
+Only options in the returned version appear here. Availability can change
+before submission. Check `intake.closed` separately for the whole form.
+
+A full option returns HTTP `409` with `error.code` equal to `OPTION_FULL`.
+Use `error.fullOptions.fieldKey` to locate the control and replace its
+disabled values with `error.fullOptions.values` for the submitted version.
+The request was rejected and its key remains unused. A corrected response
+can use that key or a new one. After a network failure, retry the original
+body and key first. An accepted response still replays successfully when the
+option is full.
+
+Owners and editors can include `policy.optionLimits` when updating intake:
+
+```json
+{
+  "fieldKey": "shift",
+  "options": [
+    { "value": "morning", "limit": 15 },
+    { "value": "evening", "limit": null }
+  ]
+}
+```
+
+Supply every value of one currently published `select` exactly once, with a
+positive integer limit or `null` for unlimited places. Whitespace-only values
+count as missing answers and only accept `null`. Omit `optionLimits` to
+preserve the settings. Send `null` to clear all limits. Before the first
+accepted response this also deselects the field. After that the tracked key
+is fixed, since deleted answers cannot be recovered. Counts continue without
+limits and survive deletion. Older versions share counts by field key and
+option value. Only a visible, validated selection counts. The policy response
+includes `data.optionSeats` with the field key and each tracked option's
+`value`, `limit` and `acceptedCount`, or `null` when tracking is off.
+
 ### Optional context
 
 `context` can include `visitorId`, `referrer` and `utm`, with the standard
@@ -72,7 +111,8 @@ settings enable source metadata, which is off by default. See
 
 Errors use `{ error: { code, message, requestId, fieldErrors? } }`:
 
-- `409`: idempotency conflict, or a temporary conflict with another operation.
+- `409`: idempotency conflict, closed intake, a full option or a temporary
+  conflict with another operation.
 - `413`: the request body is too large.
 - `422`: validation failed; `fieldErrors` lists problems by field key.
 - `429`: a rate limit or quota was exceeded; `Retry-After` gives the wait in
@@ -94,6 +134,7 @@ or the English default.
 ## Limits
 
 - Submission body: 8,000,000 bytes.
+- Intake policy body: 96 KiB.
 - Idempotency key: 1 to 200 characters.
 - Fields per form or submission: 100.
 - Short and long text: 10,000 characters per value. Email: 320 characters.

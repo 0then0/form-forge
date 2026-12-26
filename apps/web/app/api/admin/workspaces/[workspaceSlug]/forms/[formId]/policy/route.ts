@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { apiError, parseJsonBody } from "@/lib/api";
+import { apiError, MAX_FORM_POLICY_BODY_BYTES, parseJsonBody } from "@/lib/api";
 import { updateFormPolicy } from "@/services/forms";
 
 export const PUT = async (
@@ -12,7 +12,7 @@ export const PUT = async (
       data: await updateFormPolicy(
         workspaceSlug,
         formId,
-        await parseJsonBody(request),
+        await parseJsonBody(request, MAX_FORM_POLICY_BODY_BYTES),
       ),
     });
   } catch (error) {

@@ -1,4 +1,29 @@
+import {
+  MAX_FIELD_KEY_LENGTH,
+  MAX_SELECT_OPTION_VALUE_LENGTH,
+} from "@form-forge/form-schema";
 import { z } from "zod";
+
+const capacity = z.number().int().min(1).max(2_147_483_647).nullable();
+const optionLimit = z
+  .strictObject({
+    value: z.string().min(1).max(MAX_SELECT_OPTION_VALUE_LENGTH),
+    limit: capacity,
+  })
+  .refine(({ value, limit }) => limit === null || value.trim() !== "", {
+    path: ["value"],
+    message: "A blank answer cannot have a place limit.",
+  });
+
+export type OptionSeats = {
+  fieldKey: string;
+  options: (z.infer<typeof optionLimit> & { acceptedCount: number })[];
+};
+
+export const optionHistoryError =
+  "Choose the field before the first response. Deleted answers cannot be recovered.";
+export const invalidOptionsError =
+  "The field or options do not match the published form. Reload before saving.";
 
 export const invalidIntakeWindow = "Opening time must be before closing time.";
 
@@ -24,7 +49,14 @@ const formPolicySchema = z
       .nullable()
       .optional(),
     closesAt: z.iso.datetime({ offset: true }).nullable(),
-    maxAccepted: z.number().int().min(1).max(2_147_483_647).nullable(),
+    maxAccepted: capacity,
+    optionLimits: z
+      .strictObject({
+        fieldKey: z.string().min(1).max(MAX_FIELD_KEY_LENGTH),
+        options: z.array(optionLimit).min(1).max(100),
+      })
+      .nullable()
+      .optional(),
     closedMessage: z
       .string()
       .trim()

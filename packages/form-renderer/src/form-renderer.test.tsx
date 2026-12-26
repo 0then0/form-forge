@@ -128,6 +128,52 @@ describe("FormRenderer", () => {
     expect(screen.getByLabelText("Meeting")).toHaveValue("");
   });
 
+  it("clears a full choice on resume without changing the saved answers", async () => {
+    const answers = { email: "ada@example.org", shift: "am" };
+    const props = {
+      schema: {
+        ...schema,
+        fields: [
+          ...schema.fields,
+          {
+            id: "shift",
+            key: "shift",
+            label: "Shift",
+            required: true,
+            type: "select" as const,
+            width: "full" as const,
+            options: [
+              { value: "am", label: "Morning" },
+              { value: "pm", label: "Evening" },
+            ],
+          },
+        ],
+      },
+      unavailableOptions: {
+        fieldKey: "shift",
+        values: ["am"],
+        label: "full",
+        message: "Choose another shift.",
+      },
+      onSubmit: vi.fn(),
+    };
+    const { rerender } = render(<FormRenderer {...props} />);
+    rerender(
+      <FormRenderer {...props} restoreAnswers={{ revision: "1", answers }} />,
+    );
+    const shift = screen.getByRole("combobox", { name: /Shift/ });
+    expect(shift).toHaveValue("");
+    expect(shift).toHaveAccessibleDescription("Choose another shift.");
+    expect(
+      screen.getByRole("option", { name: "Morning (full)" }),
+    ).toBeDisabled();
+    expect(answers.shift).toBe("am");
+    const user = userEvent.setup();
+    await user.selectOptions(shift, "pm");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(props.onSubmit).toHaveBeenCalledWith({ ...answers, shift: "pm" });
+  });
+
   it("restores every supported field type while preserving incomplete input", async () => {
     const base = { required: false, width: "full" as const };
     const onAnswersChange = vi.fn();

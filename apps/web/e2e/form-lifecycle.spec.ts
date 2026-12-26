@@ -1276,6 +1276,172 @@ const openEmbeddedForm = async (page: Page, path: string) => {
   return page.frameLocator('iframe[title="Test form"]');
 };
 
+for (const frozen of [false, true]) {
+  test(`recovers from a full shift with a saved ${frozen ? "frozen retry" : "open response"}`, async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const { form } = await createPublishedFixture(page, [
+      {
+        id: crypto.randomUUID(),
+        key: "name",
+        label: "Name",
+        type: "shortText",
+        required: true,
+        width: "full",
+      },
+      {
+        id: crypto.randomUUID(),
+        key: "shift",
+        label: "Shift",
+        type: "select",
+        required: true,
+        width: "full",
+        allowPrefill: true,
+        options: [
+          { label: "Morning", value: "am" },
+          { label: "Evening", value: "pm" },
+        ],
+      },
+    ]);
+    const path = `/f/${form.slug}`;
+    const submitPath = `/api/forms/${form.slug}/submit`;
+    await page.goto(`/app/${workspaceSlug}/forms/${form.id}`);
+    await page.getByLabel("Limit places by option").selectOption("shift");
+    const morning = page.getByLabel("Morning (am)");
+    await morning.fill("1");
+    await page.getByLabel("Evening (pm)").fill("15");
+    await saveIntakeSettings(page);
+
+    const winner = await page.context().newPage();
+    const other = await browser.newContext({
+      viewport: { width: 375, height: 812 },
+    });
+    try {
+      const host = await other.newPage();
+      await winner.goto(path);
+      const loser = frozen ? await openEmbeddedForm(host, path) : host;
+      if (frozen) {
+        // Wait for the cross-origin frame to hydrate before enabling local saves.
+        const iframe = host.locator('iframe[title="Test form"]');
+        await iframe.evaluate((node) =>
+          node.setAttribute("data-form-forge", ""),
+        );
+        await host.addScriptTag({ url: "/embed.js" });
+        await expect
+          .poll(() =>
+            iframe.evaluate((node) => Number.parseInt(node.style.height, 10)),
+          )
+          .toBeGreaterThan(0);
+      } else await host.goto(path);
+      const shift = loser.getByLabel("Shift");
+      const name = loser.getByLabel("Name");
+      const submit = loser.getByRole("button", { name: "Submit", exact: true });
+      const retry = loser.getByRole("button", {
+        name: "Retry original attempt",
+      });
+      await loser.getByLabel("Save answers on this device").check();
+      await name.fill("Grace");
+      await shift.selectOption("am");
+      await expect(loser.getByText(/^Saved on this device at/)).toBeVisible();
+      let frozenKey: string | undefined;
+      if (frozen) {
+        await host.route(submitPath, (route) => route.abort(), { times: 1 });
+        const original = host.waitForRequest(submitPath);
+        await submit.click();
+        frozenKey = (await original).headers()["idempotency-key"];
+        await expect(retry).toBeVisible();
+      }
+      await winner.getByLabel("Save answers on this device").check();
+      await winner.getByLabel("Name").fill("Ada");
+      await winner.getByLabel("Shift").selectOption("am");
+      await winner.route(
+        submitPath,
+        async (route) => {
+          expect((await route.fetch()).status()).toBe(201);
+          await route.abort();
+        },
+        { times: 1 },
+      );
+      await winner.getByRole("button", { name: "Submit", exact: true }).click();
+      if (frozen) {
+        await expect(
+          winner.getByRole("button", { name: "Retry original attempt" }),
+        ).toBeVisible();
+        await winner.reload();
+        await winner
+          .getByRole("button", { name: "Resume", exact: true })
+          .click();
+        await expect(winner.getByLabel("Name")).toHaveValue("Ada");
+        await expect(winner.getByLabel("Shift")).toHaveValue("");
+      }
+      const replay = winner.waitForResponse(submitPath);
+      await winner
+        .getByRole("button", { name: "Retry original attempt" })
+        .click();
+      expect((await replay).status()).toBe(200);
+      await expect(winner.getByText("Thank you")).toBeVisible();
+
+      const rejected = host.waitForResponse(submitPath);
+      await (frozen ? retry : submit).click();
+      const conflict = await rejected;
+      expect(conflict.status()).toBe(409);
+      if (frozen)
+        expect(conflict.request().headers()["idempotency-key"]).toBe(frozenKey);
+      expect(await conflict.json()).toMatchObject({
+        error: {
+          code: "OPTION_FULL",
+          fullOptions: { fieldKey: "shift", values: ["am"] },
+        },
+      });
+      await expect(shift).toHaveAccessibleDescription(
+        "This option is full. Choose another option.",
+      );
+      await expect(shift).toHaveValue("");
+      await expect(
+        shift.getByRole("option", { name: "Morning (full)" }),
+      ).toBeDisabled();
+      await expect(name).toHaveValue("Grace");
+      await expect(retry).toHaveCount(0);
+      if (!frozen) {
+        await host.reload();
+        await loser
+          .getByRole("button", { name: "Resume", exact: true })
+          .click();
+        await expect(name).toHaveValue("Grace");
+        await expect(retry).toHaveCount(0);
+      }
+      await shift.selectOption("pm");
+      const corrected = host.waitForResponse(submitPath);
+      await submit.click();
+      const accepted = await corrected;
+      expect(accepted.status()).toBe(201);
+      expect(accepted.request().postDataJSON().values).toEqual({
+        name: "Grace",
+        shift: "pm",
+      });
+      expect(accepted.request().headers()["idempotency-key"]).not.toBe(
+        conflict.request().headers()["idempotency-key"],
+      );
+      await expect(loser.getByText("Thank you")).toBeVisible();
+      await winner.goto(`${path}?prefill=shift:am`);
+      await expect(winner.getByLabel("Shift")).toHaveValue("");
+      await expect(
+        winner.getByRole("option", { name: "Morning (full)" }),
+      ).toBeDisabled();
+      await page.reload();
+      await expect(morning).toHaveAccessibleDescription("Places taken: 1");
+      await expect(page.getByLabel("Evening (pm)")).toHaveAccessibleDescription(
+        "Places taken: 1",
+      );
+      await expect(page.getByLabel("Limit places by option")).toBeDisabled();
+    } finally {
+      await other.close();
+    }
+  });
+}
+
 const selectTemplate = (page: Page, raw: string) =>
   page.getByLabel("Template file").setInputFiles({
     name: "registration.form-template.json",

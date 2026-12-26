@@ -41,6 +41,12 @@ export default async function FormEditorPage({
         workspaceSlug={workspaceSlug}
         formId={form.id}
         acceptedCount={form.acceptedCount}
+        optionSeats={form.optionSeats}
+        selectFields={
+          versionPage.data
+            .find(({ id }) => id === form.publishedVersionId)
+            ?.schema.fields.filter((field) => field.type === "select") ?? []
+        }
         initialRevision={form.policyUpdatedAt.toISOString()}
         initialPolicy={{
           collectMetadata: form.collectMetadata,

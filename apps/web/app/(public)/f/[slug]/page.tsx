@@ -27,6 +27,7 @@ export default async function HostedFormPage({
     <HostedForm
       key={slug}
       compact={query.embed === "1"}
+      fullOptions={published.intake.fullOptions}
       collectMetadata={published.form.collectMetadata}
       closedMessage={
         published.intake.closed ? published.intake.message : undefined
