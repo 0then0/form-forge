@@ -1,21 +1,27 @@
-# 0.11.0
+# 0.12.0
 
-Select one form on **Submissions** and choose **Export visible columns** to
-download a CSV in table order. The export includes all pages matching the
-filters and up to 20 selected answer fields. Fields missing from an older
-version produce blank cells. **Export CSV** still includes all answer fields.
+Set place limits for individual options of one published dropdown. Choose the
+field before the first response. Counts are shared across versions by field
+key and option value, even after a label changes. Clearing a limit keeps
+counting places. Deleting a response does not return a place.
 
-## Upgrade from 0.10.0
+Public pages and embeds disable full options. If the last place is taken
+during submission, visitors can change their choice and keep their other
+answers. API clients can handle HTTP `409 OPTION_FULL` using
+`error.fullOptions.fieldKey` and `error.fullOptions.values`.
 
-Back up the database and application keys. Follow the
-[installation guide](README.md) to update the source and rebuild the images.
-This release adds no migrations or environment variables. Installations
-upgrading from an earlier version must apply all pending migrations before
-starting the updated application.
+## Upgrade from 0.11.0
 
-You can roll back to 0.10.0 without a database change. Stop using saved
-visible-column export URLs before rolling back. The older server ignores the
-column selection and exports all matching fields.
+Back up the database, scheduler state and application keys. Stop writes and
+workers. Follow the [installation guide](README.md) to apply migration
+`0009_option_seats` before starting the updated application. It adds the nullable
+`forms.option_seats` JSONB column. Existing forms keep their current intake
+settings. No new environment variables are required.
+
+Before rolling back to 0.11.0, pause forms with option tracking and keep them
+paused until you upgrade again. Older versions ignore option limits and cannot
+count new selections, so accepting responses during rollback would leave gaps.
+Keep the added column and migration history intact.
 
 ## Verification
 
