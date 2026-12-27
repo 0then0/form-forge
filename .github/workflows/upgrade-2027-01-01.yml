@@ -1,0 +1,113 @@
+name: Form Forge 2027-01-01 upgrade
+
+on:
+  schedule:
+    - cron: "0 3 1 1 *"
+
+permissions:
+  contents: read
+
+# Share both production locks with the existing manual workflows.
+concurrency:
+  group: production-database-migrations
+  cancel-in-progress: false
+
+jobs:
+  upgrade:
+    if: github.repository == '0then0/form-forge' && github.ref == 'refs/heads/main' && github.run_number == 1 && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: netlify-production-deploy-trigger
+      cancel-in-progress: false
+    steps:
+      - name: Check the UTC execution window
+        run: |
+          test "$(date -u +%F)" = 2027-01-01
+          test "$(date -u +%H)" -ge 3
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the released application and migration set
+        run: |
+          git diff --exit-code --quiet f4ad7fc47fca6541d8baf128caf94642b94e5238 HEAD -- . ':(exclude).github/**' ':(exclude)docs/**' ':(exclude)*.md'
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Check main before migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+
+      - name: Apply missing migrations through v0.13.0 and verify Neon
+        working-directory: apps/web
+        env:
+          DATABASE_URL: ${{ secrets.NEON_MIGRATION_DATABASE_URL }}
+        run: |
+          node --input-type=module <<'JS'
+          import pg from "pg";
+          import { readMigrationFiles } from "drizzle-orm/migrator";
+          import { runMigrations } from "./scripts/migrate.mjs";
+
+          const expected = readMigrationFiles({ migrationsFolder: "./drizzle" });
+          async function verify(complete) {
+            const client = new pg.Client({
+              connectionString: process.env.DATABASE_URL,
+              connectionTimeoutMillis: 15000,
+              statement_timeout: 30000,
+            });
+            try {
+              await client.connect();
+              const { rows } = await client.query(
+                "select hash, created_at from drizzle.__drizzle_migrations order by created_at limit 12",
+              );
+              if (rows.length < 8 || rows.length > expected.length ||
+                  (complete && rows.length !== expected.length) ||
+                  rows.some(({ hash, created_at }, i) =>
+                    hash !== expected[i].hash || Number(created_at) !== expected[i].folderMillis))
+                throw new Error("Unexpected migration history");
+              console.log("Verified migration history through", rows.length - 1);
+              if (complete) {
+                await client.query("select opens_at, option_seats, occupied_count from forms limit 0");
+                await client.query("select cancelled_at, cancelled_by from submissions limit 0");
+              }
+            } finally {
+              await client.end();
+            }
+          }
+          try {
+            if (!process.env.DATABASE_URL || expected.length !== 11) throw new Error();
+            await verify(false);
+            if (await runMigrations()) throw new Error();
+            await verify(true);
+          } catch {
+            console.error("Neon migration or verification failed. Check database history before recovery.");
+            process.exitCode = 1;
+          }
+          JS
+
+      - name: Check main before requesting deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+
+      - name: Trigger Netlify production build once
+        shell: bash
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+        run: |
+          set -euo pipefail
+          [[ "$NETLIFY_BUILD_HOOK" =~ ^https://api\.netlify\.com/build_hooks/[A-Za-z0-9_-]+$ ]]
+          curl --fail --silent --show-error \
+            --connect-timeout 10 --max-time 30 \
+            --request POST --data '{}' --output /dev/null \
+            "${NETLIFY_BUILD_HOOK}?trigger_branch=main"
+          echo "Build requested. Verify publication at https://app.netlify.com/projects/form-forge-0then0/deploys" >> "$GITHUB_STEP_SUMMARY"
