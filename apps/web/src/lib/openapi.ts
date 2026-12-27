@@ -195,6 +195,7 @@ export const openApiDocument = {
             enum: ["pending", "processing", "succeeded", "failed"],
           },
           processingStatus: { enum: ["new", "processed"] },
+          cancelledAt: { anyOf: [timestamp, { type: "null" }] },
           normalizedValues: values,
         },
       },
@@ -491,6 +492,14 @@ export const openApiDocument = {
           parameters: submissionParams,
           request: ref("SubmissionDeletion"),
         },
+      ),
+    },
+    [`${workspacePath}/submissions/{submissionId}/cancel`]: {
+      post: operation(
+        "cancelRegistration",
+        "Release the registration place once and keep the response (editor+)",
+        { type: "object", required: ["id"], properties: { id: uuid } },
+        { admin: true, parameters: submissionParams },
       ),
     },
     [`${workspacePath}/submissions/mark-processed`]: {

@@ -29,7 +29,11 @@ import {
   MAX_DAILY_DELIVERIES,
 } from "@/lib/usage-policy";
 import { consumeUsage, consumeSubmissionRate } from "./usage";
-import { getIntakeState, type OptionSeats } from "@/lib/form-policy";
+import {
+  getIntakeState,
+  registrationOption,
+  type OptionSeats,
+} from "@/lib/form-policy";
 import {
   formatIntakeOpening,
   getPublicFormMessages,
@@ -46,7 +50,7 @@ const getFullOptions = (seats: OptionSeats | null, schema: FormSchemaV1) => {
   const full = new Set(
     seats.options
       .filter(
-        ({ limit, acceptedCount }) => limit !== null && acceptedCount >= limit,
+        ({ limit, occupiedCount }) => limit !== null && occupiedCount >= limit,
       )
       .map(({ value }) => value),
   );
@@ -65,8 +69,9 @@ const reserveOption = (
   received: NormalizedSubmission,
 ) => {
   if (!seats) return;
-  const value = received[seats.fieldKey];
-  if (typeof value !== "string") return;
+  const option = registrationOption(seats, schema, received);
+  if (!option) return;
+  const { value } = option;
   const fullOptions = getFullOptions(seats, schema);
   if (!fullOptions) return;
   if (fullOptions.values.includes(value)) {
@@ -84,8 +89,16 @@ const reserveOption = (
   }
   // New and unlimited values also need a lifetime count for later policy edits.
   const selected = seats.options.find((option) => option.value === value);
-  if (selected) selected.acceptedCount++;
-  else seats.options.push({ value, limit: null, acceptedCount: 1 });
+  if (selected) {
+    selected.acceptedCount++;
+    selected.occupiedCount++;
+  } else
+    seats.options.push({
+      value,
+      limit: null,
+      acceptedCount: 1,
+      occupiedCount: 1,
+    });
   return seats;
 };
 
@@ -96,7 +109,7 @@ export const getPublishedForm = async (slug: string, versionId?: string) => {
       opensAt: forms.opensAt,
       closesAt: forms.closesAt,
       maxAccepted: forms.maxAccepted,
-      acceptedCount: forms.acceptedCount,
+      occupiedCount: forms.occupiedCount,
       optionSeats: forms.optionSeats,
       closedMessage: forms.closedMessage,
       collectMetadata: forms.collectMetadata,
@@ -420,7 +433,11 @@ export const receiveSubmission = async ({
 
     await tx
       .update(forms)
-      .set({ acceptedCount: sql`${forms.acceptedCount} + 1`, optionSeats })
+      .set({
+        acceptedCount: sql`${forms.acceptedCount} + 1`,
+        occupiedCount: sql`${forms.occupiedCount} + 1`,
+        optionSeats,
+      })
       .where(eq(forms.id, published.form.id));
     await tx.insert(submissionEvents).values({
       data: { formVersionId: published.version.id },

@@ -71,6 +71,13 @@
       "when": 1798234059830,
       "tag": "0009_option_seats",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798360604158,
+      "tag": "0010_registration_cancellation",
+      "breakpoints": true
     }
   ]
 }

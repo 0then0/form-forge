@@ -1,4 +1,6 @@
 import {
+  type FormSchemaV1,
+  type NormalizedSubmission,
   MAX_FIELD_KEY_LENGTH,
   MAX_SELECT_OPTION_VALUE_LENGTH,
 } from "@form-forge/form-schema";
@@ -17,7 +19,23 @@ const optionLimit = z
 
 export type OptionSeats = {
   fieldKey: string;
-  options: (z.infer<typeof optionLimit> & { acceptedCount: number })[];
+  options: (z.infer<typeof optionLimit> & {
+    acceptedCount: number;
+    occupiedCount: number;
+  })[];
+};
+
+// Only visible, answered fields survive validation in receivedValues.
+// Match the submitted version, never the latest label or webhook key.
+export const registrationOption = (
+  seats: OptionSeats | null,
+  schema: FormSchemaV1,
+  received: NormalizedSubmission,
+) => {
+  if (!seats) return;
+  const field = schema.fields.find(({ key }) => key === seats.fieldKey);
+  if (field?.type !== "select") return;
+  return field.options.find(({ value }) => value === received[field.key]);
 };
 
 export const optionHistoryError =
@@ -79,14 +97,14 @@ export const getIntakeState = (
     opensAt: Date | null;
     closesAt: Date | null;
     maxAccepted: number | null;
-    acceptedCount: number;
+    occupiedCount: number;
   },
   now: Date,
 ) => {
   if (
     policy.paused ||
     (policy.closesAt !== null && policy.closesAt <= now) ||
-    (policy.maxAccepted !== null && policy.acceptedCount >= policy.maxAccepted)
+    (policy.maxAccepted !== null && policy.occupiedCount >= policy.maxAccepted)
   ) {
     return { status: "closed" } as const;
   }

@@ -155,6 +155,7 @@ export const forms = pgTable(
     closesAt: timestamp("closes_at", { withTimezone: true }),
     maxAccepted: integer("max_accepted"),
     acceptedCount: integer("accepted_count").default(0).notNull(),
+    occupiedCount: integer("occupied_count").default(0).notNull(),
     optionSeats: jsonb("option_seats").$type<OptionSeats>(),
     closedMessage: varchar("closed_message", { length: 500 })
       .default("")
@@ -170,6 +171,10 @@ export const forms = pgTable(
     check(
       "forms_max_accepted_check",
       sql`${table.maxAccepted} is null or ${table.maxAccepted} > 0`,
+    ),
+    check(
+      "forms_occupied_count_check",
+      sql`${table.occupiedCount} between 0 and ${table.acceptedCount}`,
     ),
     check("forms_accepted_count_check", sql`${table.acceptedCount} >= 0`),
     check(
@@ -232,6 +237,8 @@ export const submissions = pgTable(
       .$type<"new" | "processed">()
       .default("new")
       .notNull(),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledBy: uuid("cancelled_by").references(() => users.id),
     idempotencyKey: varchar("idempotency_key", { length: 200 }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -241,6 +248,10 @@ export const submissions = pgTable(
     check(
       "submissions_processing_status_check",
       sql`${table.processingStatus} in ('new', 'processed')`,
+    ),
+    check(
+      "submissions_cancellation_check",
+      sql`(${table.cancelledAt} is null) = (${table.cancelledBy} is null)`,
     ),
     index("submissions_search_idx").using(
       "gin",

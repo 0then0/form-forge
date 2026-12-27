@@ -63,10 +63,24 @@ export default async function SubmissionDetailPage({
         </div>
       </div>
 
+      {detail.submission.cancelledAt ? (
+        <div
+          className="mt-4 flex flex-wrap items-center gap-2 text-sm wrap-anywhere"
+          role="status"
+        >
+          <Badge tone="warning">{t("Registration cancelled")}</Badge>
+          <LocalDateTime value={detail.submission.cancelledAt} />
+          <span>{detail.submission.cancelledByName}</span>
+        </div>
+      ) : null}
       <SubmissionActions
         workspaceSlug={workspaceSlug}
         submissionId={submissionId}
         processingStatus={detail.submission.processingStatus}
+        cancelled={!!detail.submission.cancelledAt}
+        option={detail.submission.option}
+        occupiedCount={detail.submission.occupiedCount}
+        maxAccepted={detail.submission.maxAccepted}
         canEdit={canEdit(workspace.role)}
         canDelete={workspace.role === "owner"}
       />

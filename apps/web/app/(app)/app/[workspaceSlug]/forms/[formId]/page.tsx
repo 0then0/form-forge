@@ -41,6 +41,7 @@ export default async function FormEditorPage({
         workspaceSlug={workspaceSlug}
         formId={form.id}
         acceptedCount={form.acceptedCount}
+        occupiedCount={form.occupiedCount}
         optionSeats={form.optionSeats}
         selectFields={
           versionPage.data

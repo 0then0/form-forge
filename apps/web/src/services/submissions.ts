@@ -23,9 +23,11 @@ import {
   formVersions,
   submissionEvents,
   submissions,
+  users,
   webhookDeliveries,
   webhookEndpoints,
 } from "@/db/schema";
+import { registrationOption } from "@/lib/form-policy";
 import { AppError, notFoundError } from "@/lib/errors";
 import {
   markSubmissionsProcessedSchema,
@@ -114,6 +116,7 @@ export const listSubmissions = async ({
       createdAt: sql<string>`to_char(${submissions.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       deliveryStatus: submissions.deliveryStatus,
       processingStatus: submissions.processingStatus,
+      cancelledAt: submissions.cancelledAt,
       formId: forms.id,
       formName: forms.name,
       id: submissions.id,
@@ -142,8 +145,16 @@ export const getSubmissionDetail = async (
 ) => {
   const validSubmissionId = requireUuidParam(submissionId, "submission ID");
   const workspace = await requireWorkspace(workspaceSlug);
-  const [submission] = await db
+  const [record] = await db
     .select({
+      occupiedCount: forms.occupiedCount,
+      maxAccepted: forms.maxAccepted,
+      optionSeats: forms.optionSeats,
+      cancelledAt: submissions.cancelledAt,
+      cancelledBy: submissions.cancelledBy,
+      cancelledByName: sql<
+        string | null
+      >`coalesce(nullif(${users.name}, ''), ${users.email}, ${users.id}::text)`,
       createdAt: submissions.createdAt,
       deliveryStatus: submissions.deliveryStatus,
       processingStatus: submissions.processingStatus,
@@ -163,6 +174,7 @@ export const getSubmissionDetail = async (
     .from(submissions)
     .innerJoin(forms, eq(forms.id, submissions.formId))
     .innerJoin(formVersions, eq(formVersions.id, submissions.formVersionId))
+    .leftJoin(users, eq(users.id, submissions.cancelledBy))
     .where(
       and(
         eq(submissions.id, validSubmissionId),
@@ -170,7 +182,13 @@ export const getSubmissionDetail = async (
       ),
     )
     .limit(1);
-  if (!submission) throw notFoundError("Submission not found");
+  if (!record) throw notFoundError("Submission not found");
+  const { optionSeats, ...submission } = record;
+  const option = registrationOption(
+    optionSeats,
+    submission.schema,
+    submission.receivedValues,
+  );
 
   const [eventRows, deliveryRows] = await Promise.all([
     db
@@ -226,7 +244,7 @@ export const getSubmissionDetail = async (
     events,
     historyTruncated:
       attemptsTruncated || deliveriesTruncated || eventsTruncated,
-    submission,
+    submission: { ...submission, option: option ?? null },
   };
 };
 
@@ -470,6 +488,92 @@ export const exportSubmissionsCsv = async (
   });
 };
 
+const lockUnavailable = (error: unknown) => {
+  const cause = error instanceof Error && error.cause ? error.cause : error;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "code" in cause &&
+    cause.code === "55P03"
+  );
+};
+
+export const cancelRegistration = async (
+  workspaceSlug: string,
+  submissionId: string,
+) => {
+  const workspace = await requireWorkspace(workspaceSlug, "editor");
+  const id = requireUuidParam(submissionId, "submission ID");
+  return db.transaction(async (tx) => {
+    // As in admission and deletion, lock the form before touching its response.
+    const [form] = await tx
+      .select({ id: forms.id, optionSeats: forms.optionSeats })
+      .from(forms)
+      .innerJoin(submissions, eq(submissions.formId, forms.id))
+      .where(and(eq(forms.workspaceId, workspace.id), eq(submissions.id, id)))
+      .for("update", { of: forms });
+    if (!form) throw notFoundError("Submission not found");
+    const [submission] = await tx
+      .select({
+        cancelledAt: submissions.cancelledAt,
+        receivedValues: submissions.receivedValues,
+        schema: formVersions.schema,
+      })
+      .from(submissions)
+      .innerJoin(formVersions, eq(formVersions.id, submissions.formVersionId))
+      .where(and(eq(submissions.id, id), eq(submissions.formId, form.id)))
+      // Manual delivery retry can hold this row while waiting for the form.
+      .for("update", { of: submissions, noWait: true })
+      .catch((error: unknown) => {
+        if (lockUnavailable(error))
+          throw new AppError(
+            "CONFLICT",
+            "This response is busy. Try cancelling again shortly.",
+            409,
+          );
+        throw error;
+      });
+    if (!submission) throw notFoundError("Submission not found");
+    if (submission.cancelledAt) return { id };
+
+    const option = registrationOption(
+      form.optionSeats,
+      submission.schema,
+      submission.receivedValues,
+    );
+    if (option) {
+      const seat = form.optionSeats?.options.find(
+        ({ value }) => value === option.value,
+      );
+      if (!seat || !(seat.occupiedCount > 0))
+        throw new Error("Missing occupied option place");
+      seat.occupiedCount--;
+    }
+    await tx
+      .update(forms)
+      .set({
+        occupiedCount: sql`${forms.occupiedCount} - 1`,
+        optionSeats: option ? form.optionSeats : undefined,
+      })
+      .where(eq(forms.id, form.id));
+    const cancelledAt = new Date();
+    await tx
+      .update(submissions)
+      .set({ cancelledAt, cancelledBy: workspace.user.id })
+      .where(eq(submissions.id, id));
+    await tx.insert(auditLogs).values({
+      action: "submission.cancelled",
+      actorId: workspace.user.id,
+      createdAt: cancelledAt,
+      workspaceId: workspace.id,
+      resourceType: "submission",
+      resourceId: id,
+      metadata: { formId: form.id },
+    });
+    return { id };
+  });
+};
+
 export const deleteSubmission = async (
   workspaceSlug: string,
   submissionId: string,
@@ -564,13 +668,7 @@ export const deleteSubmission = async (
       return { id };
     });
   } catch (error) {
-    const cause = error instanceof Error && error.cause ? error.cause : error;
-    if (
-      typeof cause === "object" &&
-      cause !== null &&
-      "code" in cause &&
-      cause.code === "55P03"
-    )
+    if (lockUnavailable(error))
       throw new AppError(
         "CONFLICT",
         "Background processing is using this response. Wait for it to finish and retry deletion.",

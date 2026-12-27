@@ -102,6 +102,7 @@ import {
 import { inspectPipelineHealth } from "@/services/pipeline-health";
 import { reconcileSubmissionDeliveryStatus } from "@/services/submission-delivery-status";
 import {
+  cancelRegistration,
   deleteSubmission,
   updateSubmissionStatus,
   exportSubmissionsCsv,
@@ -250,19 +251,22 @@ integration("submission and delivery pipeline", () => {
       const journal = JSON.parse(
         await readFile(join(migrationsFolder, "meta/_journal.json"), "utf8"),
       );
-      journal.entries = journal.entries.filter(
-        (entry: { idx: number }) => entry.idx < 6,
-      );
-      await writeFile(
-        join(previousFolder, "meta/_journal.json"),
-        JSON.stringify(journal),
-      );
-      for (const entry of journal.entries)
-        await copyFile(
-          join(migrationsFolder, `${entry.tag}.sql`),
-          join(previousFolder, `${entry.tag}.sql`),
+      const migrateThrough = async (last: number) => {
+        const entries = journal.entries.filter(
+          (entry: { idx: number }) => entry.idx <= last,
         );
-      await migrate(db, { migrationsFolder: previousFolder });
+        await writeFile(
+          join(previousFolder, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          await copyFile(
+            join(migrationsFolder, `${entry.tag}.sql`),
+            join(previousFolder, `${entry.tag}.sql`),
+          );
+        await migrate(db, { migrationsFolder: previousFolder });
+      };
+      await migrateThrough(5);
       // Seed actual pre-upgrade rows, which do not have any operational columns.
       const initialSchema = schema();
       const { language: _language, ...settings } = initialSchema.settings;
@@ -289,13 +293,59 @@ integration("submission and delivery pipeline", () => {
       await db.execute(
         sql`insert into submissions (form_id, form_version_id, received_values, normalized_values, utm, idempotency_key, referrer, user_agent) values (${legacyForm}, ${legacyVersion}, '{"name":"Historical"}', '{"name":"Historical"}', '{"utm_source":"legacy"}', 'legacy', 'https://legacy.example', 'legacy-agent')`,
       );
+      await migrateThrough(9);
+      const deletedForm = crypto.randomUUID();
+      const deletedVersion = crypto.randomUUID();
+      const tracked = {
+        ...initialSchema,
+        fields: [
+          {
+            id: crypto.randomUUID(),
+            type: "select" as const,
+            key: "shift",
+            label: "Shift",
+            width: "full" as const,
+            required: true,
+            options: [
+              { label: "Morning", value: "am" },
+              { label: "Evening", value: "pm" },
+            ],
+          },
+        ],
+      };
+      await db.execute(sql`insert into forms (id,workspace_id,created_by,name,slug,draft_schema,status)
+        values (${deletedForm},${legacyWorkspace},${legacyUser},'Shifts','shifts',${JSON.stringify(tracked)}::jsonb,'published')`);
+      await db.execute(sql`insert into form_versions (id,form_id,version_number,schema,schema_hash,published_by)
+        values (${deletedVersion},${deletedForm},1,${JSON.stringify(tracked)}::jsonb,${schemaHash(tracked)},${legacyUser})`);
+      await db.execute(sql`insert into submissions (form_id, form_version_id, received_values, normalized_values, utm, idempotency_key)
+        values (${deletedForm}, ${deletedVersion}, '{"shift":"am"}', '{"shift":"am"}', '{}', 'removed')`);
+      await db.execute(sql`update forms set published_version_id = ${deletedVersion}, accepted_count = 1, max_accepted = 1,
+        option_seats = '{"fieldKey":"shift","options":[{"value":"am","limit":1,"acceptedCount":1},{"value":"pm","limit":null,"acceptedCount":0}]}'
+        where id = ${deletedForm}`);
+      await db.delete(submissions).where(eq(submissions.formId, deletedForm));
       await migrate(db, { migrationsFolder });
+      expect((await getPublishedForm("shifts")).intake.closed).toBe(true);
+      expect(
+        await db.select().from(forms).where(eq(forms.id, deletedForm)),
+      ).toMatchObject([
+        {
+          acceptedCount: 1,
+          occupiedCount: 1,
+          optionSeats: {
+            options: [
+              { value: "am", limit: 1, acceptedCount: 1, occupiedCount: 1 },
+              { value: "pm", limit: null, acceptedCount: 0, occupiedCount: 0 },
+            ],
+          },
+        },
+      ]);
       expect(
         await db.select().from(forms).where(eq(forms.id, legacyForm)),
       ).toMatchObject([
         {
           collectMetadata: true,
           acceptedCount: 1,
+          occupiedCount: 1,
           paused: false,
           closesAt: null,
           maxAccepted: null,
@@ -2977,7 +3027,7 @@ integration("submission and delivery pipeline", () => {
         },
       });
     };
-    const publish = () =>
+    const publish = (removeMorning = false) =>
       publishForm(workspace.slug, form.id, {
         expectedRevision: form.updatedAt.toISOString(),
         schema: {
@@ -2987,7 +3037,9 @@ integration("submission and delivery pipeline", () => {
             {
               ...shift,
               options: [
-                { label: "Early shift", value: "am" },
+                ...(removeMorning
+                  ? []
+                  : [{ label: "Early shift", value: "am" }]),
                 { label: "Evening", value: "pm" },
               ],
             },
@@ -3115,6 +3167,217 @@ integration("submission and delivery pipeline", () => {
         optionSeats: { options: [{ acceptedCount: 1 }, { acceptedCount: 0 }] },
       },
     ]);
+  });
+
+  test("concurrent cancellations release once, keep delivery history and survive deletion in audit", async () => {
+    const { workspace, form, configure, send } = await shifts();
+    await configure(shiftLimits(2), 2);
+    await createWebhookEndpoint(workspace.slug, form.id, {
+      name: "Registration",
+      url: "https://receiver.example.org",
+    });
+    const first = await send("original");
+    await send("other");
+    await createDeliveriesForSubmission(first.id);
+    await updateSubmissionStatus(workspace.slug, first.id, {
+      processingStatus: "processed",
+    });
+    const before = await getSubmissionDetail(workspace.slug, first.id);
+    const usage = await db
+      .select()
+      .from(usageBuckets)
+      .orderBy(usageBuckets.key);
+    const outbox = await db
+      .select()
+      .from(outboxEvents)
+      .orderBy(outboxEvents.id);
+    expect(before.deliveries).toHaveLength(1);
+    const cancel = () => cancelRegistration(workspace.slug, first.id);
+    await Promise.all([cancel(), cancel()]);
+    expect(await send("original")).toEqual({ duplicate: true, id: first.id });
+    const after = await getSubmissionDetail(workspace.slug, first.id);
+    expect(after).toMatchObject({
+      ...before,
+      submission: {
+        ...before.submission,
+        occupiedCount: 1,
+        cancelledAt: expect.any(Date),
+        cancelledBy: auth.userId,
+        cancelledByName: expect.any(String),
+      },
+    });
+    expect(
+      await db.select().from(usageBuckets).orderBy(usageBuckets.key),
+    ).toEqual(usage);
+    expect(
+      await db.select().from(outboxEvents).orderBy(outboxEvents.id),
+    ).toEqual(outbox);
+    await deleteSubmission(workspace.slug, first.id, first.id);
+    expect(
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, "submission.cancelled")),
+    ).toMatchObject([
+      {
+        resourceId: first.id,
+        actorId: auth.userId,
+        createdAt: after.submission.cancelledAt,
+      },
+    ]);
+    expect(await db.select().from(forms)).toMatchObject([
+      {
+        acceptedCount: 2,
+        occupiedCount: 1,
+        optionSeats: {
+          options: [
+            { acceptedCount: 2, occupiedCount: 1 },
+            { occupiedCount: 0 },
+          ],
+        },
+      },
+    ]);
+    await send("replacement");
+    await expect(send("excess")).rejects.toMatchObject({ status: 409 });
+  });
+
+  test("cancellation releases the form lock if a delivery retry holds the response", async () => {
+    const { workspace, form, configure, send } = await shifts();
+    await configure(shiftLimits(1), 1);
+    const { id } = await send("busy");
+    await db.transaction(async (tx) => {
+      // Manual retry can lock the response before requesting the form lock.
+      await tx
+        .select({ id: submissions.id })
+        .from(submissions)
+        .where(eq(submissions.id, id))
+        .for("update");
+      await expect(
+        cancelRegistration(workspace.slug, id),
+      ).rejects.toMatchObject({
+        status: 409,
+        code: "CONFLICT",
+      });
+      const [locked] = await tx
+        .select()
+        .from(forms)
+        .where(eq(forms.id, form.id))
+        .for("update", { noWait: true });
+      expect(locked).toMatchObject({
+        occupiedCount: 1,
+        optionSeats: { options: [{ occupiedCount: 1 }, { occupiedCount: 0 }] },
+      });
+    });
+    expect(await db.select().from(submissions)).toMatchObject([
+      { cancelledAt: null, cancelledBy: null },
+    ]);
+    expect(
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, "submission.cancelled")),
+    ).toHaveLength(0);
+    await cancelRegistration(workspace.slug, id);
+    expect((await getPublishedForm(form.slug)).intake.closed).toBe(false);
+  });
+
+  test("only editors and owners of the response workspace can cancel", async () => {
+    const { workspace, configure, send } = await shifts();
+    await configure(shiftLimits(1));
+    const { id } = await send("protected");
+    await db
+      .update(memberships)
+      .set({ role: "viewer" })
+      .where(eq(memberships.userId, auth.userId));
+    await expect(cancelRegistration(workspace.slug, id)).rejects.toMatchObject({
+      status: 403,
+    });
+    const other = await seedWorkspace();
+    await expect(
+      cancelRegistration(other.workspace.slug, id),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(cancelRegistration(workspace.slug, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(await db.select().from(forms)).toMatchObject([{ occupiedCount: 1 }]);
+    expect(
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, "submission.cancelled")),
+    ).toHaveLength(0);
+    await db.insert(memberships).values({
+      userId: other.user.id,
+      workspaceId: workspace.id,
+      role: "editor",
+    });
+    await cancelRegistration(workspace.slug, id);
+    expect(await db.select().from(submissions)).toMatchObject([
+      { cancelledBy: other.user.id, processingStatus: "new" },
+    ]);
+  });
+
+  test("cancels absent and hidden answers without releasing another registration's option", async () => {
+    const { workspace, form, version, publish, configure, send } =
+      await shifts(true);
+    const second = await publish();
+    await configure(shiftLimits(1), 3);
+    const old = await receiveSubmission({
+      slug: form.slug,
+      idempotencyKey: "old",
+      input: { versionId: version.id, values: { name: "Ada" } },
+    });
+    await send("visible", "am", second.id);
+    const hidden = await send("hidden", "am", second.id, "Remote");
+    for (const { id } of [old, hidden])
+      await cancelRegistration(workspace.slug, id);
+    expect(await db.select().from(forms)).toMatchObject([
+      { occupiedCount: 1, acceptedCount: 3 },
+    ]);
+    await expect(send("excess", "am", second.id)).rejects.toMatchObject({
+      code: "OPTION_FULL",
+    });
+  });
+
+  test("releases an old option while absent and unlimited without resuming paused intake or unlocking the field", async () => {
+    const { workspace, form, configure, send, publish, version } =
+      await shifts();
+    await configure(shiftLimits(1), 1);
+    const original = await send("early");
+    await publish(true);
+    await configure(null, 1);
+    await db.update(forms).set({ paused: true }).where(eq(forms.id, form.id));
+    await cancelRegistration(workspace.slug, original.id);
+    expect((await getPublishedForm(form.slug)).intake.closed).toBe(true);
+    await expect(send("paused")).rejects.toMatchObject({ status: 409 });
+    expect(await db.select().from(forms)).toMatchObject([
+      {
+        acceptedCount: 1,
+        occupiedCount: 0,
+        paused: true,
+        optionSeats: {
+          fieldKey: "shift",
+          options: [
+            { value: "am", acceptedCount: 1, occupiedCount: 0, limit: null },
+            { value: "pm", occupiedCount: 0 },
+          ],
+        },
+      },
+    ]);
+    await expect(
+      configure({ ...shiftLimits(1), fieldKey: "other" }),
+    ).rejects.toMatchObject({ status: 409 });
+    await configure(undefined, 1);
+    await send("replacement", "am", version.id);
+  });
+
+  test("cannot start tracking after cancelling every untracked registration", async () => {
+    const { workspace, configure, send } = await shifts();
+    const { id } = await send("before");
+    await cancelRegistration(workspace.slug, id);
+    await expect(configure(shiftLimits(1))).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   test("retains option counts through deletion, removal of limits and re-enabling", async () => {

@@ -10,7 +10,7 @@ const policy = {
   closesAt,
   paused: false,
   maxAccepted: 2,
-  acceptedCount: 1,
+  occupiedCount: 1,
 };
 
 describe("intake window", () => {
@@ -34,7 +34,7 @@ describe("intake window", () => {
       "closed",
     );
     expect(
-      getIntakeState({ ...policy, acceptedCount: 2 }, opensAt).status,
+      getIntakeState({ ...policy, occupiedCount: 2 }, opensAt).status,
     ).toBe("closed");
     expect(
       getIntakeState({ ...policy, opensAt: null, closesAt: null }, new Date(0))

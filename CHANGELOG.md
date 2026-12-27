@@ -7,6 +7,13 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Owners and editors can cancel one registration from its submission page.
+  Cancellation frees the form place and any selected option place across
+  published versions. The response, processing status and delivery history
+  stay available. The list marks cancelled registrations.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

@@ -37,7 +37,8 @@ the response was stored; webhook delivery happens afterwards in the background.
 Use a new idempotency key for each new response, and reuse the same key when
 retrying that response after a network failure:
 
-- An identical retry returns `200` with `duplicate: true`.
+- An identical retry returns `200` with `duplicate: true` and the original
+  submission ID, even after cancellation. It does not reserve a place again.
 - Reusing an accepted key with different values or a different version returns `409`.
 - Replaying the key of a response that an owner deleted returns `409` for 30
   days; see [deleting a response](user-guide.md#deleting-a-response).
@@ -97,7 +98,11 @@ is fixed, since deleted answers cannot be recovered. Counts continue without
 limits and survive deletion. Older versions share counts by field key and
 option value. Only a visible, validated selection counts. The policy response
 includes `data.optionSeats` with the field key and each tracked option's
-`value`, `limit` and `acceptedCount`, or `null` when tracking is off.
+`value`, `limit`, `acceptedCount` and `occupiedCount`, or `null` when tracking is off.
+For the form and each option, `acceptedCount` is the lifetime total and
+`occupiedCount` determines availability. Migration `0010_registration_cancellation`
+initializes occupancy from the stored totals, including deleted responses.
+Stop older writers before migrating, since they only update lifetime totals.
 
 ### Optional context
 
@@ -177,12 +182,31 @@ time until the next UTC day.
 A form can have up to five webhook endpoints that are not archived, including
 disabled ones.
 
+## Cancelling a registration
+
+Owners and editors can send a bodyless
+`POST /api/admin/workspaces/{workspaceSlug}/submissions/{submissionId}/cancel`
+with their session cookie. Success returns `200` with `{ data: { id } }`.
+Repeating the request has the same result. Only the first cancellation
+releases capacity and records the actor and time in the audit log.
+If another operation holds the response lock, the request returns `409`
+without changes. Retry once that operation finishes.
+
+Cancellation releases one form place and, when applicable, one place for the
+validated dropdown value in the submitted version. It leaves processing
+status, daily quota, webhook work and CSV formats unchanged. Deletion remains
+a separate operation and never changes occupancy.
+
+The admin list and detail include `cancelledAt` (an ISO timestamp or `null`).
+The detail also includes `cancelledBy` (user ID) and `cancelledByName` for
+display. Both are `null` for active registrations.
+
 ## OpenAPI
 
 `GET /api/openapi` returns an OpenAPI 3.1 document. It covers the public form and
 submit endpoints and the main administration operations: drafts and publishing,
 form template export, preview and import, intake and privacy settings, response lists and filters, CSV export, processing
-status and response deletion. Request schemas are generated from the same Zod
+status, registration cancellation and response deletion. Request schemas are generated from the same Zod
 validators the server uses.
 
 Administration endpoints use the NextAuth session cookie of a signed-in user and

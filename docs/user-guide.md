@@ -190,7 +190,7 @@ Open **Intake and privacy** in the form editor to:
 
 - pause or resume the form;
 - schedule opening and closing times in UTC;
-- set a maximum number of accepted responses;
+- set **Maximum places** for the whole form;
 - limit places for each option of one published dropdown;
 - customize the message shown when the form is closed.
 
@@ -210,13 +210,15 @@ settings to switch to the localized default.
 
 The database clock determines admission for each new response. Intake includes
 the opening instant and excludes the closing instant. To resume after the
-closing time or response limit has been reached, clear the time or raise the limit.
+closing time, clear it or set a later time. If the form is full, raise the
+maximum or [cancel a registration](#cancelling-a-registration).
 
-Two visitors can never take the same last place: admission, quota, the accepted
-count and the response itself are written in one transaction under a lock on the
-form. Retrying a successful submission with the same idempotency key returns the
-existing response and does not take another place or consume quota. Deleting a
-response does not lower the accepted count or return quota.
+The editor shows both places taken and responses accepted over the form’s
+lifetime. Only places taken count toward the maximum. A transaction locks the
+form so two visitors cannot take the same last place. Retrying a successful
+submission with the same idempotency key returns the existing response and
+does not take another place or consume quota. Deleting a response does not
+free a place, lower the accepted count or return quota.
 
 ### Places per option
 
@@ -228,9 +230,10 @@ responses when ready. Refresh the editor to see the places taken per option.
 The form-wide maximum still applies, even if a shift has free places.
 
 Choose the field **before the first accepted response**. After that, you cannot
-start tracking or switch fields, even if all responses were deleted. Deleted
-answers cannot be reconstructed. Leave a limit blank for unlimited places.
-The count keeps increasing while the limit is off. Deleting a response or
+start tracking or switch fields, even if every registration was cancelled
+or every response was deleted. Deleted answers cannot be reconstructed.
+Leave a limit blank for unlimited places.
+Tracking continues while the limit is off. Deleting a response or
 turning the limit back on never frees a place.
 
 All published versions share the counts. Keep the field key and option
@@ -335,6 +338,27 @@ later status changes do not change an export in progress. If a selected response
 is deleted before the export reads it, the export fails instead of silently
 omitting it.
 
+### Cancelling a registration
+
+Owners and editors can open one response in **Submissions** and choose
+**Cancel registration**. Check the original option and the change in total
+places taken, then choose **Confirm cancellation**. The action is final.
+The list marks the registration as cancelled. Open the response to see who
+cancelled it and when. **New** and **Processed** still work independently.
+
+Cancelling a morning registration frees one morning place and one place in
+the form total. The original field key and option value identify the place,
+even if the label changed, the option was removed or its limit was disabled.
+If the field was absent, hidden or unanswered, only the form total changes.
+Refresh the public page or iframe to see availability. The schedule, manual
+pause and other limits still apply.
+
+Cancellation keeps the answers, delivery history and queued work. It does
+not refund daily quota or send a webhook. CSV exports still include the
+response with the same columns. Deleting a response never frees a place.
+If you need to do both, cancel first. The audit log keeps the cancellation
+after deletion.
+
 ### Deleting a response
 
 Workspace owners can delete a single response from its detail page after typing
@@ -363,8 +387,8 @@ does not delete responses or audit records automatically.
 - **Owner:** all actions, including deleting responses and managing webhook
   endpoints and members.
 - **Editor:** edit, publish and import forms, change intake and privacy
-  settings, restore drafts, view and export responses, mark responses new or processed, and retry
-  failed deliveries.
+  settings, restore drafts, view and export responses, cancel registrations,
+  mark responses new or processed, and retry failed deliveries.
 - **Viewer:** read-only access to forms, versions, responses and deliveries,
   including CSV export and form template export.
 

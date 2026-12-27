@@ -25,6 +25,7 @@ import { readApiData } from "@/lib/client-api";
 
 type SeatCounts = {
   acceptedCount: number;
+  occupiedCount: number;
   optionSeats: OptionSeats | null;
 };
 
@@ -35,6 +36,7 @@ export const OperationalSettings = ({
   initialPolicy,
   initialRevision,
   acceptedCount: initialCount,
+  occupiedCount: initialOccupied,
   optionSeats: initialSeats,
   selectFields,
 }: SeatCounts & {
@@ -50,11 +52,18 @@ export const OperationalSettings = ({
   const [revision, setRevision] = useState(initialRevision);
   const [saved, setSaved] = useState(false);
   const [counts, setCounts] = useState<SeatCounts>();
-  const acceptedCount = Math.max(initialCount, counts?.acceptedCount ?? 0);
-  const optionSeats =
-    counts && counts.acceptedCount >= initialCount
-      ? counts.optionSeats
-      : initialSeats;
+  // Between two admissions only cancellations can change occupancy.
+  const { acceptedCount, occupiedCount, optionSeats } =
+    counts &&
+    (counts.acceptedCount > initialCount ||
+      (counts.acceptedCount === initialCount &&
+        counts.occupiedCount <= initialOccupied))
+      ? counts
+      : {
+          acceptedCount: initialCount,
+          occupiedCount: initialOccupied,
+          optionSeats: initialSeats,
+        };
   const invalidWindow = !isValidIntakeWindow(policy);
   const change = (patch: Partial<FormPolicy>) => {
     setSaved(false);
@@ -77,6 +86,7 @@ export const OperationalSettings = ({
       setRevision(result.policyUpdatedAt);
       setCounts({
         acceptedCount: result.acceptedCount,
+        occupiedCount: result.occupiedCount,
         optionSeats: result.optionSeats,
       });
       setPolicy((current) => ({ ...current, optionLimits: undefined }));
@@ -170,9 +180,7 @@ export const OperationalSettings = ({
               </p>
             ) : null}
             <div className="space-y-2">
-              <Label htmlFor="intake-max">
-                {t("Maximum accepted responses")}
-              </Label>
+              <Label htmlFor="intake-max">{t("Maximum places")}</Label>
               <Input
                 id="intake-max"
                 type="number"
@@ -189,6 +197,7 @@ export const OperationalSettings = ({
               />
             </div>
             <p className="text-sm text-slate-600 sm:col-span-2">
+              {t("Places taken: {count}", { count: occupiedCount })} ·{" "}
               {t("Responses accepted so far: {count}.", {
                 count: acceptedCount,
               })}{" "}
@@ -262,9 +271,9 @@ const OptionLimits = ({
     value,
     label,
     limit: current?.options.find((item) => item.value === value)?.limit ?? null,
-    acceptedCount:
+    occupiedCount:
       seats?.fieldKey === field.key
-        ? (seats.options.find((item) => item.value === value)?.acceptedCount ??
+        ? (seats.options.find((item) => item.value === value)?.occupiedCount ??
           0)
         : 0,
   }));
@@ -344,7 +353,7 @@ const OptionLimits = ({
             />
             <p className="text-sm text-slate-600" id={`option-count-${index}`}>
               {option.value.trim()
-                ? t("Places taken: {count}", { count: option.acceptedCount })
+                ? t("Places taken: {count}", { count: option.occupiedCount })
                 : t("Enter a label and value for every option.")}
             </p>
           </div>

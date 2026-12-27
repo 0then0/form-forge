@@ -26,6 +26,7 @@ import { LocalDateTime } from "@/components/local-date-time";
 
 type SubmissionRow = {
   createdAt: string;
+  cancelledAt: string | null;
   deliveryStatus: "pending" | "processing" | "succeeded" | "failed";
   processingStatus: "new" | "processed";
   formId: string;
@@ -162,6 +163,11 @@ export const SubmissionsTable = ({
               className="font-medium text-slate-950 after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-blue-600"
             >
               {cell.getValue()}
+              {cell.row.original.cancelledAt ? (
+                <span className="block">
+                  <Badge tone="warning">{t("Registration cancelled")}</Badge>
+                </span>
+              ) : null}
             </Link>
           ),
           header: t("Form"),

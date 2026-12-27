@@ -676,7 +676,7 @@ test("manages intake, private metadata, processing, columns, filtered CSV and co
   await oldTab.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(oldTab.getByText("Intake paused by owner")).toBeVisible();
   await page.getByLabel("Pause responses").uncheck();
-  await page.getByLabel("Maximum accepted responses").fill("1");
+  await page.getByLabel("Maximum places").fill("1");
   await saveIntakeSettings(page);
   const accepted = oldTab.waitForResponse(
     (response) =>
@@ -1276,35 +1276,213 @@ const openEmbeddedForm = async (page: Page, path: string) => {
   return page.frameLocator('iframe[title="Test form"]');
 };
 
+const registrationFields = (): FormSchemaV1["fields"] => [
+  {
+    id: crypto.randomUUID(),
+    key: "name",
+    label: "Name",
+    type: "shortText",
+    required: true,
+    width: "full",
+  },
+  {
+    id: crypto.randomUUID(),
+    key: "shift",
+    label: "Shift",
+    type: "select",
+    required: true,
+    width: "full",
+    allowPrefill: true,
+    options: [
+      { label: "Morning", value: "am" },
+      { label: "Evening", value: "pm" },
+    ],
+  },
+];
+
+test("cancels a registration from the first version and admits one replacement across versions", async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const { form, versionId, schema, draftRevision } =
+    await createPublishedFixture(page, registrationFields());
+  const path = `/f/${form.slug}`;
+  const editor = `/app/${workspaceSlug}/forms/${form.id}`;
+  await page.goto(editor);
+  await page.getByLabel("Maximum places").fill("3");
+  await page.getByLabel("Limit places by option").selectOption("shift");
+  await page.getByLabel("Morning (am)").fill("2");
+  await page.getByLabel("Evening (pm)").fill("1");
+  await saveIntakeSettings(page);
+
+  const state = async () =>
+    (
+      await pool.query(
+        `
+    select accepted_count, occupied_count, option_seats->'options' as options,
+      (select count from usage_buckets where key='submissions:' || f.workspace_id) as quota,
+      (select count(*)::int from submissions where form_id=f.id) as responses,
+      (select count(*)::int from outbox_events e join submissions s on s.id=e.aggregate_id
+       where s.form_id=f.id and e.type='submission.received') as events
+    from forms f where id=$1`,
+        [form.id],
+      )
+    ).rows[0];
+  const baseline = (await state()).quota ?? 0;
+  const guest = await browser.newPage();
+  const host = await browser.newPage();
+  const send = (
+    visitor: Page,
+    name: string,
+    shift = "am",
+    version = versionId,
+  ) =>
+    visitor.request.post(`/api/forms/${form.slug}/submit`, {
+      headers: { "Idempotency-Key": name },
+      data: { versionId: version, values: { name, shift } },
+    });
+  try {
+    const original = await send(guest, "Ada");
+    expect(original.status()).toBe(201);
+    const id = (await original.json()).data.submissionId;
+    // Keep the detail open while other guests take the remaining places.
+    await page.goto(`/app/${workspaceSlug}/submissions/${id}`);
+    const cancel = page.getByRole("button", { name: "Cancel registration" });
+    await expect(cancel).toBeVisible();
+    expect((await send(guest, "Ben")).status()).toBe(201);
+    expect((await send(guest, "Cam", "pm")).status()).toBe(201);
+    const shift = schema.fields.find((field) => field.key === "shift");
+    if (shift?.type !== "select" || !shift.options[0])
+      throw new Error("Missing morning shift");
+    shift.options[0].label = "Early shift";
+    const published = await page.request.post(
+      `/api/admin/workspaces/${workspaceSlug}/forms/${form.id}/publish`,
+      {
+        data: { expectedRevision: draftRevision, schema },
+      },
+    );
+    expect(published.status()).toBe(201);
+    const latest = (await published.json()).data.id;
+    await guest.goto(path);
+    const frame = await openEmbeddedForm(host, path);
+    for (const surface of [guest, frame])
+      await expect(
+        surface.getByText("This form is no longer accepting responses."),
+      ).toBeVisible();
+
+    await cancel.click();
+    const widths = [1280, 375];
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 812 });
+      await expect(
+        page.getByText("Release one place for Morning (am)."),
+      ).toBeVisible();
+      await expect(page.getByText("Places taken: 3 → 2 / 3")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Confirm cancellation" }),
+      ).toBeInViewport();
+    }
+    await page.getByRole("button", { name: "Confirm cancellation" }).click();
+    const status = page
+      .getByRole("status")
+      .filter({ hasText: "Registration cancelled" });
+    await expect(status).toBeVisible();
+    const timestamp = await status.locator("time").getAttribute("datetime");
+    expect(timestamp).toBeTruthy();
+    await page.reload();
+    await expect(status).toContainText("Playwright user");
+    await expect(status.locator("time")).toHaveAttribute(
+      "datetime",
+      String(timestamp),
+    );
+    await expect(cancel).toHaveCount(0);
+    await expect(
+      page.getByRole("definition").filter({ hasText: /^Ada$/ }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("definition").filter({ hasText: /^am$/ }),
+    ).toBeVisible();
+    expect(await state()).toMatchObject({
+      accepted_count: 3,
+      occupied_count: 2,
+      quota: baseline + 3,
+      responses: 3,
+      events: 3,
+      options: [
+        { value: "am", occupiedCount: 1, limit: 2 },
+        { value: "pm", occupiedCount: 1, limit: 1 },
+      ],
+    });
+    await page.setViewportSize({ width: 1280, height: 812 });
+    await page.goto(editor);
+    await expect(
+      page.getByText(/Places taken: 2.*Responses accepted so far: 3/),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Early shift (am)"),
+    ).toHaveAccessibleDescription("Places taken: 1");
+    await expect(page.getByLabel("Evening (pm)")).toHaveAccessibleDescription(
+      "Places taken: 1",
+    );
+    await page.goto(`/app/${workspaceSlug}/submissions`);
+    await expect(
+      page.getByRole("link").filter({ hasText: "Registration cancelled" }),
+    ).toHaveAttribute("href", `/app/${workspaceSlug}/submissions/${id}`);
+    const iframe = host.locator('iframe[title="Test form"]');
+    for (const width of widths) {
+      await guest.setViewportSize({ width, height: 812 });
+      await host.setViewportSize({ width, height: 812 });
+      await guest.reload();
+      await iframe.evaluate((node, width) => {
+        node.setAttribute("width", String(width));
+        node.setAttribute("src", node.getAttribute("src") ?? "");
+      }, width);
+      for (const surface of [guest, frame]) {
+        const dropdown = surface.getByLabel("Shift");
+        await expect(
+          dropdown.getByRole("option", { name: "Evening (full)" }),
+        ).toBeDisabled();
+        await dropdown.selectOption({ label: "Early shift" });
+        await expect(dropdown).toHaveValue("am");
+      }
+    }
+    const race = await Promise.all([
+      send(guest, "Dan"),
+      send(host, "Eve", "am", latest),
+    ]);
+    expect(race.map((result) => result.status()).sort()).toEqual([201, 409]);
+    const replay = await send(guest, "Ada");
+    expect(replay.status()).toBe(200);
+    expect((await replay.json()).data).toEqual({
+      duplicate: true,
+      status: "accepted",
+      submissionId: id,
+    });
+    expect(await state()).toMatchObject({
+      accepted_count: 4,
+      occupied_count: 3,
+      quota: baseline + 4,
+      responses: 4,
+      events: 4,
+      options: [
+        { value: "am", occupiedCount: 2, acceptedCount: 3 },
+        { value: "pm", occupiedCount: 1, acceptedCount: 1 },
+      ],
+    });
+  } finally {
+    await guest.close();
+    await host.close();
+  }
+});
+
 for (const frozen of [false, true]) {
   test(`recovers from a full shift with a saved ${frozen ? "frozen retry" : "open response"}`, async ({
     page,
     browser,
   }) => {
     test.slow();
-    const { form } = await createPublishedFixture(page, [
-      {
-        id: crypto.randomUUID(),
-        key: "name",
-        label: "Name",
-        type: "shortText",
-        required: true,
-        width: "full",
-      },
-      {
-        id: crypto.randomUUID(),
-        key: "shift",
-        label: "Shift",
-        type: "select",
-        required: true,
-        width: "full",
-        allowPrefill: true,
-        options: [
-          { label: "Morning", value: "am" },
-          { label: "Evening", value: "pm" },
-        ],
-      },
-    ]);
+    const { form } = await createPublishedFixture(page, registrationFields());
     const path = `/f/${form.slug}`;
     const submitPath = `/api/forms/${form.slug}/submit`;
     await page.goto(`/app/${workspaceSlug}/forms/${form.id}`);

@@ -678,6 +678,7 @@ const updateOptionSeats = async (
     saved.set(option.value, {
       ...option,
       acceptedCount: saved.get(option.value)?.acceptedCount ?? 0,
+      occupiedCount: saved.get(option.value)?.occupiedCount ?? 0,
     });
   }
   return { fieldKey: field.key, options: [...saved.values()] };
