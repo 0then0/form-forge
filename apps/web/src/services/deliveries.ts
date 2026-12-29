@@ -30,11 +30,14 @@ import {
 import { decryptWebhookSecret } from "@/integration/webhooks/crypto";
 import { postWebhook } from "@/integration/webhooks/transport";
 import {
+  canRetryDelivery,
   DELIVERY_LEASE_MS,
   isFinalDeliveryAttempt,
 } from "@/lib/delivery-policy";
 import { AppError, notFoundError } from "@/lib/errors";
 import { requireUuidParam } from "@/lib/route-params";
+import { MAX_DAILY_DELIVERIES } from "@/lib/usage-policy";
+import { consumeUsage } from "./usage";
 import { reconcileSubmissionDeliveryStatus } from "./submission-delivery-status";
 
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000];
@@ -65,6 +68,90 @@ const encodeDeliveryCursor = ({ id, updatedAt }: DeliveryCursor): string =>
     JSON.stringify({ id, updatedAt: updatedAt.toISOString() }),
   ).toString("base64url");
 
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const enqueueDeliveries = async (
+  tx: Transaction,
+  rows: (typeof webhookDeliveries.$inferInsert)[],
+) => {
+  if (!rows.length) return [];
+  const deliveries = await tx.insert(webhookDeliveries).values(rows).returning({
+    id: webhookDeliveries.id,
+    quotaBlocked: webhookDeliveries.quotaBlocked,
+  });
+  const queued = deliveries.filter((delivery) => !delivery.quotaBlocked);
+  if (queued.length) {
+    await tx.insert(outboxEvents).values(
+      queued.map(({ id }) => ({
+        aggregateId: id,
+        payload: { deliveryId: id },
+        type: "delivery.requested",
+      })),
+    );
+  }
+  return queued;
+};
+
+const reserveDelivery = (tx: Transaction, workspaceId: string) =>
+  consumeUsage(tx, `deliveries:${workspaceId}`, MAX_DAILY_DELIVERIES, 86_400);
+
+// Keep the snapshot stable until the deliveries are visible to a concurrent
+// disable or archive. Both operations lock the endpoint before the response.
+export const lockCancellationEndpoints = (tx: Transaction, formId: string) =>
+  tx
+    .select({ id: webhookEndpoints.id })
+    .from(webhookEndpoints)
+    .where(
+      and(
+        eq(webhookEndpoints.formId, formId),
+        eq(webhookEndpoints.enabled, true),
+        isNull(webhookEndpoints.archivedAt),
+        eq(webhookEndpoints.sendCancellations, true),
+      ),
+    )
+    .orderBy(webhookEndpoints.createdAt, webhookEndpoints.id)
+    .for("share");
+
+export const enqueueCancellationDeliveries = async (
+  tx: Transaction,
+  workspaceId: string,
+  endpoints: { id: string }[],
+  submissionId: string,
+) => {
+  if (!endpoints.length) return;
+
+  // A savepoint rolls back only the over-limit increment. Reserve the
+  // remaining slots in endpoint order and keep a retryable failure for each miss.
+  let reserved = 0;
+  try {
+    for (; reserved < endpoints.length; reserved++) {
+      await tx.transaction((savepoint) =>
+        reserveDelivery(savepoint, workspaceId),
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof AppError && error.code === "RATE_LIMITED"))
+      throw error;
+  }
+  await enqueueDeliveries(
+    tx,
+    endpoints.map(({ id }, index) => ({
+      endpointId: id,
+      submissionId,
+      eventType: "submission.cancelled",
+      ...(index < reserved
+        ? {}
+        : {
+            quotaBlocked: true,
+            status: "failed" as const,
+            lastError:
+              "Daily webhook delivery quota exhausted. Retry after 00:00 UTC.",
+          }),
+    })),
+  );
+  await reconcileSubmissionDeliveryStatus(tx, submissionId);
+};
+
 export const createDeliveriesForSubmission = async (
   submissionId: string,
   endpointIds?: string[],
@@ -88,7 +175,12 @@ export const createDeliveriesForSubmission = async (
     const [existingDelivery] = await tx
       .select({ id: webhookDeliveries.id })
       .from(webhookDeliveries)
-      .where(eq(webhookDeliveries.submissionId, submissionId))
+      .where(
+        and(
+          eq(webhookDeliveries.submissionId, submissionId),
+          eq(webhookDeliveries.eventType, "submission.created"),
+        ),
+      )
       .limit(1);
     if (existingDelivery) return 0;
 
@@ -111,34 +203,17 @@ export const createDeliveriesForSubmission = async (
                   ),
             );
 
-    const createdDeliveries = endpoints.length
-      ? await tx
-          .insert(webhookDeliveries)
-          .values(
-            endpoints.map((endpoint) => ({
-              endpointId: endpoint.id,
-              submissionId,
-            })),
-          )
-          .onConflictDoNothing()
-          .returning({ id: webhookDeliveries.id })
-      : [];
-
-    if (createdDeliveries.length > 0) {
-      await tx.insert(outboxEvents).values(
-        createdDeliveries.map(({ id }) => ({
-          aggregateId: id,
-          payload: { deliveryId: id },
-          type: "delivery.requested",
-        })),
-      );
-    }
+    const createdDeliveries = await enqueueDeliveries(
+      tx,
+      endpoints.map(({ id }) => ({
+        endpointId: id,
+        submissionId,
+        eventType: "submission.created",
+      })),
+    );
 
     if (endpoints.length === 0) {
-      await tx
-        .update(submissions)
-        .set({ deliveryStatus: "succeeded" })
-        .where(eq(submissions.id, submissionId));
+      await reconcileSubmissionDeliveryStatus(tx, submissionId, true);
       await tx.insert(submissionEvents).values({
         data: {},
         submissionId,
@@ -161,14 +236,10 @@ export const deliverWebhook = async (
   const validDeliveryId = requireUuidParam(deliveryId, "delivery ID");
   const [record] = await db
     .select({
-      attemptCount: webhookDeliveries.attemptCount,
+      eventType: webhookDeliveries.eventType,
+      cancelledAt: submissions.cancelledAt,
       deliveryStatus: webhookDeliveries.status,
-      endpointArchivedAt: webhookEndpoints.archivedAt,
-      endpointEnabled: webhookEndpoints.enabled,
       endpointId: webhookEndpoints.id,
-      endpointName: webhookEndpoints.name,
-      endpointSecret: webhookEndpoints.secretCiphertext,
-      endpointUrl: webhookEndpoints.url,
       formId: forms.id,
       formName: forms.name,
       formSlug: forms.slug,
@@ -197,6 +268,12 @@ export const deliverWebhook = async (
     return { skipped: true };
   }
 
+  const isCancellation = record.eventType === "submission.cancelled";
+  const eventTime = isCancellation
+    ? record.cancelledAt
+    : record.submissionCreatedAt;
+  if (!eventTime) throw new Error("Missing cancellation time");
+  const createdAt = eventTime.toISOString();
   const now = new Date();
   const leaseToken = crypto.randomUUID();
   const claimed = await db.transaction(async (tx) => {
@@ -315,23 +392,29 @@ export const deliverWebhook = async (
   const timestamp = Math.floor(Date.now() / 1_000).toString();
   const payload = {
     apiVersion: "2026-08-15",
-    createdAt: record.submissionCreatedAt.toISOString(),
-    data: {
-      form: {
-        id: record.formId,
-        name: record.formName,
-        slug: record.formSlug,
-      },
-      submission: {
-        createdAt: record.submissionCreatedAt.toISOString(),
-        id: record.submissionId,
-        utm: record.utm,
-        values: record.normalizedValues,
-      },
-      version: { id: record.versionId, number: record.versionNumber },
-    },
+    createdAt,
+    data: isCancellation
+      ? {
+          form: { id: record.formId },
+          submission: { id: record.submissionId, cancelledAt: createdAt },
+          version: { id: record.versionId },
+        }
+      : {
+          form: {
+            id: record.formId,
+            name: record.formName,
+            slug: record.formSlug,
+          },
+          submission: {
+            createdAt,
+            id: record.submissionId,
+            utm: record.utm,
+            values: record.normalizedValues,
+          },
+          version: { id: record.versionId, number: record.versionNumber },
+        },
     id: eventId,
-    type: "submission.created",
+    type: record.eventType,
   };
   const body = JSON.stringify(payload);
   const startedAt = new Date();
@@ -533,6 +616,7 @@ export const listWorkspaceDeliveries = async ({
       endpointArchivedAt: webhookEndpoints.archivedAt,
       endpointEnabled: webhookEndpoints.enabled,
       endpointName: webhookEndpoints.name,
+      eventType: webhookDeliveries.eventType,
       formName: forms.name,
       id: webhookDeliveries.id,
       lastError: webhookDeliveries.lastError,
@@ -574,7 +658,8 @@ export const requestManualRetry = async (
       .select({
         endpointArchivedAt: webhookEndpoints.archivedAt,
         endpointEnabled: webhookEndpoints.enabled,
-        formId: forms.id,
+        eventType: webhookDeliveries.eventType,
+        quotaBlocked: webhookDeliveries.quotaBlocked,
         id: webhookDeliveries.id,
         status: webhookDeliveries.status,
         submissionId: submissions.id,
@@ -598,10 +683,10 @@ export const requestManualRetry = async (
       .limit(1)
       .for("update");
     if (!delivery) throw notFoundError("Delivery not found");
-    if (delivery.status !== "failed") {
+    if (!canRetryDelivery(delivery)) {
       throw new AppError(
         "CONFLICT",
-        "Only a failed delivery can be retried",
+        "This delivery cannot be retried in its current state",
         409,
       );
     }
@@ -613,6 +698,7 @@ export const requestManualRetry = async (
       );
     }
 
+    if (delivery.quotaBlocked) await reserveDelivery(tx, workspace.id);
     const retryRequestedAt = new Date();
     // An active command may already have been accepted by Inngest before a
     // dispatcher crash. A new manual attempt must get a fresh event ID.
@@ -636,7 +722,6 @@ export const requestManualRetry = async (
       );
     await tx.insert(outboxEvents).values({
       aggregateId: validDeliveryId,
-      availableAt: retryRequestedAt,
       payload: { deliveryId: validDeliveryId },
       type: "delivery.requested",
     });
@@ -646,8 +731,9 @@ export const requestManualRetry = async (
         lastError: null,
         leaseToken: null,
         lockedUntil: null,
+        quotaBlocked: false,
         manualRetryCount: sql`${webhookDeliveries.manualRetryCount} + 1`,
-        nextAttemptAt: retryRequestedAt,
+        nextAttemptAt: null,
         status: "pending",
         updatedAt: new Date(),
       })

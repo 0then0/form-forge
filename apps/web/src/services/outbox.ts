@@ -111,6 +111,7 @@ export const enqueueUnprocessedSubmissions = async () =>
           and latest.sent_at <= now() - interval '5 minutes'
           and not exists (
             select 1 from webhook_deliveries where submission_id = submission.id
+              and event_type = 'submission.created'
           )
           and not exists (
             select 1 from outbox_events where aggregate_id = submission.id
@@ -270,9 +271,8 @@ export const dispatchSubmissionOutbox = async (submissionId: string) => {
     const deliveries = await db
       .select({ id: webhookDeliveries.id })
       .from(webhookDeliveries)
-      .where(eq(webhookDeliveries.submissionId, submissionId))
-      .limit(5);
-    return await dispatchPendingOutbox(6, undefined, [
+      .where(eq(webhookDeliveries.submissionId, submissionId));
+    return await dispatchPendingOutbox(1 + deliveries.length, undefined, [
       submissionId,
       ...deliveries.map(({ id }) => id),
     ]);

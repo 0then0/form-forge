@@ -29,11 +29,33 @@ Each delivery is a JSON `POST` request:
 }
 ```
 
-`submission.created` is currently the only event type. `values` contains the
-normalized answers keyed by field key. `utm` contains UTM parameters when the
-form collects source metadata and is an empty object otherwise.
+For `submission.created`, `values` contains the normalized answers keyed by
+field key. `utm` contains UTM parameters when the form collects source metadata
+and is an empty object otherwise.
 
-The request includes these headers:
+For endpoints with **Send registration cancellations** enabled, the first
+cancellation produces a separate delivery. Both timestamps are the original
+UTC cancellation time. The version is the one the participant submitted.
+The payload omits answers, UTM parameters and staff details.
+
+```json
+{
+  "apiVersion": "2026-08-15",
+  "id": "<cancellation-delivery-id>",
+  "type": "submission.cancelled",
+  "createdAt": "2026-10-19T13:15:00.000Z",
+  "data": {
+    "form": { "id": "<form-id>" },
+    "version": { "id": "<version-id>" },
+    "submission": {
+      "id": "<submission-id>",
+      "cancelledAt": "2026-10-19T13:15:00.000Z"
+    }
+  }
+}
+```
+
+Both events include these headers:
 
 ```txt
 Content-Type: application/json
@@ -77,16 +99,49 @@ Form Forge stores it encrypted with AES-256-GCM.
 Return any `2xx` status to acknowledge a delivery. Each request times out after
 10 seconds. Retryable failures are retried automatically, up to five attempts,
 with delays of 1 minute, 5 minutes, 30 minutes and 2 hours. Configuration
-failures may need to be corrected before a retry can succeed. Every attempt and its error is visible under
-**Deliveries**.
+failures may need to be corrected before a retry can succeed. Under
+**Deliveries**, open a response to see each attempt and any error.
 
-Editors and owners can retry a failed delivery manually; each manual retry adds
-five more attempts to that delivery's budget.
+Editors and owners can retry failed deliveries and resend successful cancellations.
+Each manual retry adds five attempts to the budget. The delivery ID and event
+time stay the same. Each attempt gets a fresh signature timestamp.
 
 Delivery is **at least once**. The same delivery can arrive more than once, for
 example after a lost acknowledgement, a manual retry or a restore from backup.
 Store `X-Form-Forge-Id` and skip deliveries you have already processed before
 performing side effects.
+
+### Keeping a participant list in sync
+
+A cancellation can arrive before creation, for example when the first POST
+returned `503`. Keep a durable row per submission, including cancellations.
+This PostgreSQL example uses `participants(submission_id uuid primary key,
+answers jsonb, cancelled_at timestamptz)`. Call it after signature verification
+and acknowledge only after the write commits.
+
+```js
+async function applyEvent(db, event) {
+  const { id, values, cancelledAt } = event.data.submission;
+  if (event.type === "submission.cancelled") {
+    await db.query(
+      `INSERT INTO participants (submission_id, cancelled_at) VALUES ($1, $2)
+       ON CONFLICT (submission_id) DO UPDATE
+       SET cancelled_at = EXCLUDED.cancelled_at, answers = NULL`,
+      [id, cancelledAt],
+    );
+  } else if (event.type === "submission.created") {
+    await db.query(
+      `INSERT INTO participants (submission_id, answers) VALUES ($1, $2)
+       ON CONFLICT (submission_id) DO NOTHING`,
+      [id, values],
+    );
+  }
+}
+```
+
+List active participants with `WHERE cancelled_at IS NULL`. A late creation
+cannot overwrite the cancellation, even under concurrent delivery. A replacement
+has a different submission ID and keeps its place.
 
 ## Endpoint management
 
@@ -94,6 +149,17 @@ Workspace owners can create, edit, disable, enable and archive endpoints, and
 rotate their secrets. A form can have up to five endpoints that are not archived,
 including disabled ones; archive an endpoint to free a slot. Endpoint URLs must
 use public HTTPS addresses: localhost and private-network targets are rejected.
+
+Open the form's **Webhooks** page and check **Send registration cancellations**
+for each recipient that needs them. Click **Save** for an existing endpoint.
+The default is off for both new and existing endpoints. The API field is
+`sendCancellations` (boolean). Changing it affects future cancellations only.
+Creation remains enabled for all active endpoints.
+
+Disabling or archiving the endpoint fails pending deliveries of either type.
+Re-enable a disabled endpoint before retrying. Deleting a response removes
+queued work and history for both events. Wait for delivery before deleting
+if the external list needs the cancellation.
 
 See [workspace access](user-guide.md#workspace-access) for role permissions and
 [API limits](api.md#limits) for delivery quotas.
@@ -104,7 +170,12 @@ A response and its outbox event are written in the same PostgreSQL transaction,
 so an accepted response is never left without delivery work. After the
 transaction commits, the application immediately hands that response's work to
 [Inngest](https://www.inngest.com/), which creates the deliveries and sends them.
-Delivery state and attempt history are stored in PostgreSQL, not only in logs.
+Cancellation reserves one delivery per subscribed active endpoint and writes
+the delivery and its outbox command in the transaction that releases the place.
+If the daily quota runs out, remaining recipients appear as failed deliveries
+with the reason in **Delivery history**. Retry after the UTC reset to reserve
+their quota. Cancellation still succeeds. Open the response to see each event
+and its HTTP attempts.
 
 A recovery job runs every five minutes (`*/5 * * * *`). It sends outbox events
 that are due, recovers deliveries whose worker stopped, and requeues responses

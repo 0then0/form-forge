@@ -18,6 +18,7 @@ export const CreateWebhookForm = ({
 }) => {
   const { t } = useUiTranslation();
   const router = useRouter();
+  const [sendCancellations, setSendCancellations] = useState(false);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [secret, setSecret] = useState<string>();
@@ -33,7 +34,7 @@ export const CreateWebhookForm = ({
       const response = await fetch(
         `/api/admin/workspaces/${workspaceSlug}/forms/${formId}/webhooks`,
         {
-          body: JSON.stringify({ name, url }),
+          body: JSON.stringify({ name, sendCancellations, url }),
           headers: { "Content-Type": "application/json" },
           method: "POST",
         },
@@ -43,6 +44,7 @@ export const CreateWebhookForm = ({
         t("Could not create endpoint"),
       );
       setSecret(created.secret);
+      setSendCancellations(false);
       setName("");
       setUrl("");
       router.refresh();
@@ -88,6 +90,15 @@ export const CreateWebhookForm = ({
           onChange={(event) => setUrl(event.target.value)}
         />
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={sendCancellations}
+          disabled={pending}
+          onChange={(event) => setSendCancellations(event.target.checked)}
+        />
+        {t("Send registration cancellations")}
+      </label>
       {error ? <Alert>{error}</Alert> : null}
       {secret ? (
         <Alert tone="success">

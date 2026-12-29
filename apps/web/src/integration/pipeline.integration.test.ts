@@ -17,6 +17,7 @@ import {
   writeFile,
   rm,
 } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -323,7 +324,52 @@ integration("submission and delivery pipeline", () => {
         option_seats = '{"fieldKey":"shift","options":[{"value":"am","limit":1,"acceptedCount":1},{"value":"pm","limit":null,"acceptedCount":0}]}'
         where id = ${deletedForm}`);
       await db.delete(submissions).where(eq(submissions.formId, deletedForm));
+      await migrateThrough(10);
+      const legacyEndpoint = crypto.randomUUID();
+      const legacyDelivery = crypto.randomUUID();
+      await db.execute(sql`insert into memberships (workspace_id, user_id, role)
+        values (${legacyWorkspace}, ${legacyUser}, 'owner')`);
+      await db.execute(sql`insert into webhook_endpoints (id, form_id, name, url, secret_ciphertext)
+        values (${legacyEndpoint}, ${legacyForm}, 'Legacy', 'https://receiver.example.org', ${encryptWebhookSecret("legacy")})`);
+      await db.execute(sql`insert into webhook_deliveries (id, submission_id, endpoint_id, status, attempt_count)
+        select ${legacyDelivery}, id, ${legacyEndpoint}, 'failed', 5 from submissions where form_id = ${legacyForm}`);
+      await db.execute(sql`insert into delivery_attempts (delivery_id, attempt_number, status, http_status, duration_ms, started_at, completed_at)
+        values (${legacyDelivery}, 5, 'failed', 503, 12, now(), now())`);
       await migrate(db, { migrationsFolder });
+      expect(await db.select().from(webhookEndpoints)).toMatchObject([
+        { id: legacyEndpoint, sendCancellations: false },
+      ]);
+      expect(await db.select().from(webhookDeliveries)).toMatchObject([
+        {
+          id: legacyDelivery,
+          eventType: "submission.created",
+          status: "failed",
+        },
+      ]);
+      auth.userId = legacyUser;
+      await requestManualRetry("legacy", legacyDelivery);
+      await deliverWebhook(legacyDelivery, async (_url, body) => {
+        expect(JSON.parse(body)).toMatchObject({
+          id: legacyDelivery,
+          type: "submission.created",
+          data: {
+            submission: {
+              values: { name: "Historical" },
+              utm: { utm_source: "legacy" },
+            },
+          },
+        });
+        return { ok: true, status: 204, responseExcerpt: "" };
+      });
+      expect(
+        await db
+          .select()
+          .from(deliveryAttempts)
+          .orderBy(deliveryAttempts.attemptNumber),
+      ).toMatchObject([
+        { deliveryId: legacyDelivery, attemptNumber: 5, httpStatus: 503 },
+        { deliveryId: legacyDelivery, attemptNumber: 6, httpStatus: 204 },
+      ]);
       expect((await getPublishedForm("shifts")).intake.closed).toBe(true);
       expect(
         await db.select().from(forms).where(eq(forms.id, deletedForm)),
@@ -3167,6 +3213,455 @@ integration("submission and delivery pipeline", () => {
         optionSeats: { options: [{ acceptedCount: 1 }, { acceptedCount: 0 }] },
       },
     ]);
+  });
+
+  test.each([false, true])(
+    "sends signed events to opted-in receivers with delayed creation=%s",
+    async (delayCreation) => {
+      const { workspace, form, version, configure, send } = await shifts();
+      await configure(shiftLimits(1), 1);
+      const received: {
+        path: string;
+        body: string;
+        signature: unknown;
+        timestamp: unknown;
+        id: unknown;
+        status: number;
+      }[] = [];
+      const receiver = createServer(async (req, res) => {
+        let body = "";
+        req.setEncoding("utf8");
+        for await (const chunk of req) body += chunk;
+        const path = req.url ?? "";
+        const status =
+          delayCreation &&
+          path === "/first" &&
+          !received.some((r) => r.path === path)
+            ? 503
+            : 204;
+        received.push({
+          path,
+          body,
+          signature: req.headers["x-form-forge-signature"],
+          timestamp: req.headers["x-form-forge-timestamp"],
+          id: req.headers["x-form-forge-id"],
+          status,
+        });
+        res.writeHead(status).end();
+      });
+      await new Promise<void>((ready) =>
+        receiver.listen(0, "127.0.0.1", ready),
+      );
+      try {
+        const address = receiver.address();
+        if (!address || typeof address === "string")
+          throw new Error("Missing HTTP listener");
+        const endpoint = (name: string, sendCancellations?: boolean) =>
+          createWebhookEndpoint(workspace.slug, form.id, {
+            name,
+            url: `http://127.0.0.1:${address.port}/${name}`,
+            sendCancellations,
+          });
+        const first = await endpoint("first", true);
+        const second = await endpoint("second");
+        expect(second.sendCancellations).toBe(false);
+
+        // Acknowledge ingestion before the worker runs, just like Inngest.
+        const drain = async () => {
+          const ids: string[] = [];
+          await dispatchPendingOutbox(20, async ({ data }) => {
+            if ("submissionId" in data)
+              await createDeliveriesForSubmission(
+                data.submissionId,
+                data.endpointIds,
+              );
+            else ids.push(data.deliveryId);
+          });
+          if (!ids.length) {
+            await dispatchPendingOutbox(20, async ({ data }) => {
+              if ("deliveryId" in data) ids.push(data.deliveryId);
+            });
+          }
+          for (const id of ids) {
+            await deliverWebhook(id, async (url, body, headers) => {
+              const response = await fetch(url, {
+                method: "POST",
+                body,
+                headers,
+              });
+              return {
+                ok: response.ok,
+                status: response.status,
+                responseExcerpt: await response.text(),
+              };
+            });
+          }
+        };
+        const original = await send("original");
+        await drain();
+        await Promise.all([
+          cancelRegistration(workspace.slug, original.id),
+          cancelRegistration(workspace.slug, original.id),
+        ]);
+        const detail = await getSubmissionDetail(workspace.slug, original.id);
+        const cancellation = detail.deliveries.find(
+          (d) => d.eventType === "submission.cancelled",
+        );
+        if (!cancellation) throw new Error("Missing cancellation");
+        const cancelledAt = detail.submission.cancelledAt?.toISOString();
+        expect(cancelledAt).toBeTruthy();
+        expect(detail.deliveries).toHaveLength(3);
+        if (delayCreation) {
+          const active = await db
+            .select()
+            .from(outboxEvents)
+            .where(eq(outboxEvents.status, "pending"));
+          expect(active).toHaveLength(2);
+          expect(new Set(active.map((row) => row.aggregateId)).size).toBe(2);
+        }
+        await updateWebhookEndpoint(workspace.slug, form.id, second.id, {
+          sendCancellations: true,
+        });
+        await cancelRegistration(workspace.slug, original.id);
+        await drain();
+        const replacement = await send("replacement", "am", version.id, "Ben");
+        await drain();
+        if (delayCreation) {
+          const due = new Date(Date.now() - 1_000);
+          await db
+            .update(webhookDeliveries)
+            .set({ nextAttemptAt: due })
+            .where(eq(webhookDeliveries.status, "pending"));
+          await db
+            .update(outboxEvents)
+            .set({ availableAt: due })
+            .where(eq(outboxEvents.status, "pending"));
+          await drain();
+          await requestManualRetry(workspace.slug, cancellation.id);
+          await drain();
+        }
+        for (const row of received) {
+          const secret = row.path === "/first" ? first.secret : second.secret;
+          expect(row.signature).toBe(
+            "v1=" +
+              createHmac("sha256", secret)
+                .update(`${row.timestamp}.${row.body}`)
+                .digest("hex"),
+          );
+          expect(JSON.parse(row.body).id).toBe(row.id);
+        }
+        const events = (path: string) =>
+          received
+            .filter((row) => row.path === path)
+            .map((row) => JSON.parse(row.body));
+        const [created, cancelled, next, late, repeated] = events("/first");
+        expect(created).toMatchObject({
+          type: "submission.created",
+          data: {
+            submission: { id: original.id, values: { name: "Ada" }, utm: {} },
+          },
+        });
+        expect(cancelled).toEqual({
+          apiVersion: "2026-08-15",
+          id: cancellation.id,
+          type: "submission.cancelled",
+          createdAt: cancelledAt,
+          data: {
+            form: { id: form.id },
+            version: { id: version.id },
+            submission: { id: original.id, cancelledAt },
+          },
+        });
+        expect(next).toMatchObject({
+          type: "submission.created",
+          data: { submission: { id: replacement.id, values: { name: "Ben" } } },
+        });
+        expect(events("/second")).toMatchObject(
+          [original.id, replacement.id].map((id) => ({
+            type: "submission.created",
+            data: { submission: { id } },
+          })),
+        );
+        expect(events("/first")).toHaveLength(delayCreation ? 5 : 3);
+        if (delayCreation) {
+          expect(late).toEqual(created);
+          expect(repeated).toEqual(cancelled);
+          expect(
+            received
+              .filter((row) => row.path === "/first")
+              .map((row) => row.status),
+          ).toEqual([503, 204, 204, 204, 204]);
+        }
+        expect(
+          await db
+            .select()
+            .from(usageBuckets)
+            .where(eq(usageBuckets.key, `deliveries:${workspace.id}`)),
+        ).toMatchObject([{ count: 5 }]);
+        await deleteSubmission(workspace.slug, original.id, original.id);
+        const ids = detail.deliveries.map((d) => d.id);
+        expect(
+          await db
+            .select()
+            .from(outboxEvents)
+            .where(inArray(outboxEvents.aggregateId, [original.id, ...ids])),
+        ).toEqual([]);
+        expect(
+          await db
+            .select()
+            .from(deliveryAttempts)
+            .where(inArray(deliveryAttempts.deliveryId, ids)),
+        ).toEqual([]);
+      } finally {
+        receiver.close();
+      }
+    },
+  );
+
+  test("rolls back cancellation, audit, quota and delivery if outbox insertion fails", async () => {
+    const { workspace, form, send, configure } = await shifts();
+    await configure(shiftLimits(1), 1);
+    await createWebhookEndpoint(workspace.slug, form.id, {
+      name: "Sync",
+      url: "https://receiver.example.org",
+      sendCancellations: true,
+    });
+    const { id } = await send("first");
+    await db.execute(
+      sql`alter table outbox_events add constraint reject_delivery check (type <> 'delivery.requested')`,
+    );
+    try {
+      await expect(cancelRegistration(workspace.slug, id)).rejects.toThrow();
+    } finally {
+      await db.execute(
+        sql`alter table outbox_events drop constraint reject_delivery`,
+      );
+    }
+    expect(await db.select().from(forms)).toMatchObject([
+      {
+        occupiedCount: 1,
+        optionSeats: { options: [{ occupiedCount: 1 }, { occupiedCount: 0 }] },
+      },
+    ]);
+    expect(await db.select().from(submissions)).toMatchObject([
+      { cancelledAt: null, cancelledBy: null },
+    ]);
+    expect(await db.select().from(webhookDeliveries)).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.action, "submission.cancelled")),
+    ).toEqual([]);
+    expect(
+      await db
+        .select()
+        .from(usageBuckets)
+        .where(eq(usageBuckets.key, `deliveries:${workspace.id}`)),
+    ).toMatchObject([{ count: 1 }]);
+  });
+
+  test("recovers creation after cancellation finished first and dispatches all ten delivery commands", async () => {
+    const { workspace, form, send } = await shifts();
+    const endpoints = [];
+    for (let n = 0; n < MAX_WEBHOOK_ENDPOINTS; n++)
+      endpoints.push(
+        await createWebhookEndpoint(workspace.slug, form.id, {
+          name: String(n),
+          url: "https://receiver.example.org",
+          sendCancellations: true,
+        }),
+      );
+    const { id } = await send("first");
+    await dispatchPendingOutbox(1, async () => undefined);
+    await db
+      .update(outboxEvents)
+      .set({ sentAt: new Date(Date.now() - 6 * 60_000) });
+    await cancelRegistration(workspace.slug, id);
+    const [early] = await db.select().from(webhookDeliveries);
+    if (!early) throw new Error("Missing delivery");
+    await deliverWebhook(early.id, async () => ({
+      ok: true,
+      status: 204,
+      responseExcerpt: "",
+    }));
+    expect(await enqueueUnprocessedSubmissions()).toBe(1);
+    expect(
+      await createDeliveriesForSubmission(
+        id,
+        endpoints.map((e) => e.id),
+      ),
+    ).toBe(5);
+    expect(await createDeliveriesForSubmission(id)).toBe(0);
+    const sender = vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+    try {
+      expect(await dispatchSubmissionOutbox(id)).toBe(11);
+      expect(sender).toHaveBeenCalledTimes(11);
+    } finally {
+      sender.mockRestore();
+    }
+  });
+
+  test("keeps a failed cancellation visible at quota and reserves once on retry", async () => {
+    const { workspace, form, send, configure } = await shifts();
+    await configure(shiftLimits(1), 1);
+    const { id } = await send("first");
+    await createDeliveriesForSubmission(id, []);
+    const key = `deliveries:${workspace.id}`;
+    await consumeUsage(
+      db,
+      key,
+      MAX_DAILY_DELIVERIES,
+      86_400,
+      MAX_DAILY_DELIVERIES,
+    );
+    await createWebhookEndpoint(workspace.slug, form.id, {
+      name: "Sync",
+      url: "https://receiver.example.org",
+      sendCancellations: true,
+    });
+    await cancelRegistration(workspace.slug, id);
+    const detail = await getSubmissionDetail(workspace.slug, id);
+    expect(detail.submission).toMatchObject({
+      occupiedCount: 0,
+      deliveryStatus: "failed",
+      cancelledAt: expect.any(Date),
+    });
+    expect(detail.deliveries).toMatchObject([
+      {
+        eventType: "submission.cancelled",
+        attemptCount: 0,
+        status: "failed",
+        lastError: expect.stringContaining("quota"),
+      },
+    ]);
+    const [delivery] = detail.deliveries;
+    if (!delivery) throw new Error("Missing quota failure");
+    expect(
+      await db
+        .select()
+        .from(outboxEvents)
+        .where(eq(outboxEvents.aggregateId, delivery.id)),
+    ).toEqual([]);
+    await expect(
+      requestManualRetry(workspace.slug, delivery.id),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(
+      await db.select().from(usageBuckets).where(eq(usageBuckets.key, key)),
+    ).toMatchObject([{ count: MAX_DAILY_DELIVERIES }]);
+    await db
+      .update(usageBuckets)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(usageBuckets.key, key));
+    await requestManualRetry(workspace.slug, delivery.id);
+    await deliverWebhook(delivery.id, async () => ({
+      ok: true,
+      status: 204,
+      responseExcerpt: "",
+    }));
+    await requestManualRetry(workspace.slug, delivery.id);
+    expect(
+      await db.select().from(usageBuckets).where(eq(usageBuckets.key, key)),
+    ).toMatchObject([{ count: 1 }]);
+  });
+
+  test("disable racing cancellation cannot leave a sendable delivery after re-enable", async () => {
+    const { workspace, form, send } = await shifts();
+    const endpoint = await createWebhookEndpoint(workspace.slug, form.id, {
+      name: "Sync",
+      url: "https://receiver.example.org",
+      sendCancellations: true,
+    });
+    const { id } = await send("first");
+    const operations: Promise<unknown>[] = [];
+    await db.transaction(async (guard) => {
+      // Hold reservation after the snapshot, before the delivery exists.
+      await guard
+        .select()
+        .from(usageBuckets)
+        .where(eq(usageBuckets.key, `deliveries:${workspace.id}`))
+        .for("update");
+      operations.push(cancelRegistration(workspace.slug, id));
+      await expect
+        .poll(async () => {
+          const waiting = await guard.execute(sql`
+            select pid from pg_locks where not granted
+              and pg_backend_pid() = any(pg_blocking_pids(pid))
+          `);
+          return waiting.rows.length;
+        })
+        .toBe(1);
+
+      let disabled = false;
+      operations.push(
+        updateWebhookEndpoint(workspace.slug, form.id, endpoint.id, {
+          enabled: false,
+        }).then(() => {
+          disabled = true;
+        }),
+      );
+      // Let the disable either commit or wait for the in-flight cancellation.
+      await expect
+        .poll(async () => {
+          // Read each new activity snapshot outside the guard transaction.
+          const waiting = await db.execute(sql`
+            select pid from pg_stat_activity where datname = current_database()
+              and wait_event_type = 'Lock' and query like '%webhook_endpoints%'
+          `);
+          return disabled || waiting.rows.length > 0;
+        })
+        .toBe(true);
+    });
+    await Promise.all(operations);
+    await updateWebhookEndpoint(workspace.slug, form.id, endpoint.id, {
+      enabled: true,
+    });
+    const { deliveries } = await getSubmissionDetail(workspace.slug, id);
+    expect(deliveries).toMatchObject([
+      {
+        eventType: "submission.cancelled",
+        status: "failed",
+        lastError: "Webhook endpoint is disabled",
+      },
+    ]);
+  });
+
+  test("excludes disabled and archived recipients and blocks delivery when disabled after cancellation", async () => {
+    const { workspace, form, send } = await shifts();
+    const add = (name: string) =>
+      createWebhookEndpoint(workspace.slug, form.id, {
+        name,
+        url: "https://receiver.example.org",
+        sendCancellations: true,
+      });
+    const active = await add("Active");
+    const disabled = await add("Disabled");
+    const archived = await add("Archived");
+    await updateWebhookEndpoint(workspace.slug, form.id, disabled.id, {
+      enabled: false,
+    });
+    await archiveWebhookEndpoint(workspace.slug, form.id, archived.id);
+    const { id } = await send("first");
+    await cancelRegistration(workspace.slug, id);
+    await updateWebhookEndpoint(workspace.slug, form.id, active.id, {
+      enabled: false,
+    });
+    const { deliveries } = await getSubmissionDetail(workspace.slug, id);
+    expect(deliveries).toMatchObject([
+      {
+        endpointName: "Active",
+        status: "failed",
+        lastError: "Webhook endpoint is disabled",
+      },
+    ]);
+    const [delivery] = deliveries;
+    if (!delivery) throw new Error("Missing delivery");
+    await expect(
+      requestManualRetry(workspace.slug, delivery.id),
+    ).rejects.toMatchObject({ status: 409 });
+    const transport = vi.fn();
+    await deliverWebhook(delivery.id, transport);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   test("concurrent cancellations release once, keep delivery history and survive deletion in audit", async () => {

@@ -176,8 +176,8 @@ Each workspace can accept 1,000 new responses and create 5,000 new webhook
 deliveries per UTC day. Quotas are reserved in the same transaction as the
 response, so failed requests and idempotent retries do not consume them.
 Deliveries count once per logical delivery, not per HTTP attempt or manual retry.
-When a quota is exhausted, the API returns `429` with `Retry-After` set to the
-time until the next UTC day.
+When a quota is exhausted, the submission API returns `429` with `Retry-After`
+set to the time until the next UTC day.
 
 A form can have up to five webhook endpoints that are not archived, including
 disabled ones.
@@ -194,8 +194,16 @@ without changes. Retry once that operation finishes.
 
 Cancellation releases one form place and, when applicable, one place for the
 validated dropdown value in the submitted version. It leaves processing
-status, daily quota, webhook work and CSV formats unchanged. Deletion remains
-a separate operation and never changes occupancy.
+status, existing deliveries and CSV formats unchanged. No quota is refunded.
+Each active endpoint with `sendCancellations: true` at the first cancellation
+gets a separate [submission.cancelled](webhooks.md) delivery. The flag defaults
+to false on creation and upgrade. Owners can set it on endpoint creation or
+update. There is no backfill.
+
+Cancellation returns success even if delivery quota is exhausted. Each recipient
+without quota gets a failed delivery with no outgoing request. A manual retry
+reserves the missing quota or returns `429` until capacity is available.
+Deleting a response removes both kinds of delivery and never changes occupancy.
 
 The admin list and detail include `cancelledAt` (an ISO timestamp or `null`).
 The detail also includes `cancelledBy` (user ID) and `cancelledByName` for

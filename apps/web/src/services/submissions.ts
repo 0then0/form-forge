@@ -27,6 +27,10 @@ import {
   webhookDeliveries,
   webhookEndpoints,
 } from "@/db/schema";
+import {
+  enqueueCancellationDeliveries,
+  lockCancellationEndpoints,
+} from "./deliveries";
 import { registrationOption } from "@/lib/form-policy";
 import { AppError, notFoundError } from "@/lib/errors";
 import {
@@ -203,6 +207,7 @@ export const getSubmissionDetail = async (
         endpointArchivedAt: webhookEndpoints.archivedAt,
         endpointEnabled: webhookEndpoints.enabled,
         endpointName: webhookEndpoints.name,
+        eventType: webhookDeliveries.eventType,
         endpointUrl: webhookEndpoints.url,
         id: webhookDeliveries.id,
         lastError: webhookDeliveries.lastError,
@@ -513,6 +518,7 @@ export const cancelRegistration = async (
       .where(and(eq(forms.workspaceId, workspace.id), eq(submissions.id, id)))
       .for("update", { of: forms });
     if (!form) throw notFoundError("Submission not found");
+    const endpoints = await lockCancellationEndpoints(tx, form.id);
     const [submission] = await tx
       .select({
         cancelledAt: submissions.cancelledAt,
@@ -570,6 +576,7 @@ export const cancelRegistration = async (
       resourceId: id,
       metadata: { formId: form.id },
     });
+    await enqueueCancellationDeliveries(tx, workspace.id, endpoints, id);
     return { id };
   });
 };

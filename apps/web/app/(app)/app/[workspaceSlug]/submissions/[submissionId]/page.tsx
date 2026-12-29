@@ -7,6 +7,7 @@ import { canEdit, requireWorkspace } from "@/auth/permissions";
 import { PrintSubmissionButton } from "@/components/submissions/print-submission-button";
 import { SubmissionActions } from "@/components/submissions/submission-actions";
 import { SubmissionPrintDocument } from "@/components/submissions/submission-print-document";
+import { canRetryDelivery } from "@/lib/delivery-policy";
 import { RetryButton } from "@/components/deliveries/retry-button";
 import { LocalDateTime } from "@/components/local-date-time";
 import { getSubmissionDetail } from "@/services/submissions";
@@ -145,9 +146,14 @@ export default async function SubmissionDetailPage({
                       key={delivery.id}
                       className="rounded-lg border border-slate-200 p-4"
                     >
-                      <div className="flex items-start gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="font-medium">{delivery.endpointName}</p>
+                      <div className="flex flex-wrap items-start gap-3">
+                        <div className="min-w-0 basis-full sm:flex-1">
+                          <code className="text-xs text-slate-600">
+                            {delivery.eventType}
+                          </code>
+                          <p className="font-medium wrap-anywhere">
+                            {delivery.endpointName}
+                          </p>
                           <p className="mt-1 truncate text-xs text-slate-500">
                             {delivery.endpointUrl}
                           </p>
@@ -159,13 +165,18 @@ export default async function SubmissionDetailPage({
                           deliveryId={delivery.id}
                           disabled={
                             !canEdit(workspace.role) ||
-                            delivery.status !== "failed" ||
+                            !canRetryDelivery(delivery) ||
                             !delivery.endpointEnabled ||
                             delivery.endpointArchivedAt !== null
                           }
                           workspaceSlug={workspaceSlug}
                         />
                       </div>
+                      {delivery.lastError ? (
+                        <p className="mt-2 text-sm wrap-anywhere text-red-700">
+                          {t(delivery.lastError)}
+                        </p>
+                      ) : null}
                       {attempts.length === 0 ? null : (
                         <ol className="mt-4 space-y-2 border-l border-slate-200 pl-4">
                           {attempts.map((attempt) => (
@@ -176,6 +187,7 @@ export default async function SubmissionDetailPage({
                                 })}
                               </span>{" "}
                               <span className="text-slate-600">
+                                {t(attempt.status)} ·{" "}
                                 {attempt.httpStatus
                                   ? `HTTP ${attempt.httpStatus}`
                                   : attempt.errorCode}{" "}

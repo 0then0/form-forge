@@ -7,6 +7,14 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+### Added
+
+- Owners can enable signed `submission.cancelled` webhooks per endpoint.
+  Delivery history identifies each event and attempt. Cancellation releases
+  the place even when delivery fails or the daily webhook quota is exhausted.
+  Migration `0011_cancellation_webhooks` preserves previous deliveries as
+  `submission.created` and leaves cancellation notifications off by default.
+
 ## [0.13.0] - 2026-12-27
 
 ### Added

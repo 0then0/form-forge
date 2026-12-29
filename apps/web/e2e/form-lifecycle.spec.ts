@@ -185,6 +185,7 @@ test("switches home and workspace to each supported interface language", async (
 test("creates, publishes, submits, fails, retries, and succeeds", async ({
   page,
 }) => {
+  test.slow();
   await page.context().addCookies([
     {
       domain: "localhost",
@@ -274,6 +275,7 @@ test("creates, publishes, submits, fails, retries, and succeeds", async ({
   });
   await expect(page.getByRole("status")).toBeVisible();
 
+  const originalId = (await submissionResponse.json()).data.submissionId;
   // The after() path must finish its failed ingestion attempt before the
   // fixture advances persisted scheduling and takes over as the test scheduler.
   await expect
@@ -282,7 +284,7 @@ test("creates, publishes, submits, fails, retries, and succeeds", async ({
         (
           await pool.query<{ status: string }>(
             "select status from outbox_events where aggregate_id = $1",
-            [(await submissionResponse.json()).data.submissionId],
+            [originalId],
           )
         ).rows[0]?.status,
       { timeout: 20_000 },
@@ -353,6 +355,74 @@ test("creates, publishes, submits, fails, retries, and succeeds", async ({
   });
   await page.reload();
   await expect(page.getByText("succeeded").first()).toBeVisible();
+
+  const settings = `/app/${workspaceSlug}/forms/${formId}/webhooks`;
+  await page.goto(settings);
+  const boxes = page.getByRole("checkbox", {
+    name: "Send registration cancellations",
+  });
+  const subscription = boxes.first();
+  await expect(boxes).toHaveCount(2);
+  await expect(subscription).not.toBeChecked();
+  for (const [width, checked] of [
+    [1280, true],
+    [375, false],
+    [375, true],
+  ] as const) {
+    await page.setViewportSize({ width, height: 812 });
+    await subscription.scrollIntoViewIfNeeded();
+    await expect(subscription).toBeInViewport();
+    await subscription.setChecked(checked);
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        response.url().includes("/webhooks/"),
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await saved).ok()).toBe(true);
+    await page.reload();
+    await expect(subscription).toBeChecked({ checked });
+    await expect(boxes.last()).not.toBeChecked();
+  }
+  await page.goto(`/app/${workspaceSlug}/submissions/${originalId}`);
+  await page.getByRole("button", { name: "Cancel registration" }).click();
+  await page.getByRole("button", { name: "Confirm cancellation" }).click();
+  await expect(page.getByText("Registration cancelled")).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (
+          await pool.query(
+            `select e.status from outbox_events e join webhook_deliveries d on d.id=e.aggregate_id
+             where d.submission_id=$1 and d.event_type='submission.cancelled'`,
+            [originalId],
+          )
+        ).rows[0]?.status,
+      { timeout: 20_000 },
+    )
+    .toBe("failed");
+  const delivered = await page.request.post("/api/internal/e2e/pipeline", {
+    data: { action: "process-next", advanceDue: true, outcome: "success" },
+    headers: { "x-form-forge-e2e-token": pipelineToken },
+  });
+  expect(delivered.status()).toBe(200);
+  await page.reload();
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 812 });
+    for (const type of ["submission.created", "submission.cancelled"]) {
+      const history = page.getByRole("article").filter({ hasText: type });
+      const event = history.getByText(type, { exact: true });
+      await expect(event).toBeVisible();
+      await event.scrollIntoViewIfNeeded();
+      await expect(event).toBeInViewport({ ratio: 1 });
+      await expect(history).toContainText("HTTP 204");
+      if (type === "submission.created")
+        await expect(history).toContainText("HTTP 503");
+      await expect(history.getByRole("button", { name: "Retry" })).toBeEnabled({
+        enabled: type === "submission.cancelled",
+      });
+    }
+  }
 
   const duplicate = await page.request.post(`/api/forms/${formSlug}/submit`, {
     data: { values: { name: "Ada Lovelace" }, versionId: published.data.id },
@@ -1417,7 +1487,9 @@ test("cancels a registration from the first version and admits one replacement a
     await page.setViewportSize({ width: 1280, height: 812 });
     await page.goto(editor);
     await expect(
-      page.getByText(/Places taken: 2.*Responses accepted so far: 3/),
+      page
+        .getByRole("main")
+        .getByText(/Places taken: 2.*Responses accepted so far: 3/),
     ).toBeVisible();
     await expect(
       page.getByLabel("Early shift (am)"),
@@ -1427,7 +1499,10 @@ test("cancels a registration from the first version and admits one replacement a
     );
     await page.goto(`/app/${workspaceSlug}/submissions`);
     await expect(
-      page.getByRole("link").filter({ hasText: "Registration cancelled" }),
+      page.getByRole("link", {
+        name: `${form.name} Registration cancelled`,
+        exact: true,
+      }),
     ).toHaveAttribute("href", `/app/${workspaceSlug}/submissions/${id}`);
     const iframe = host.locator('iframe[title="Test form"]');
     for (const width of widths) {

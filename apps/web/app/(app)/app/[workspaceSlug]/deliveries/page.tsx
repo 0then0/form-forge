@@ -4,6 +4,7 @@ import Link from "next/link";
 import { z } from "zod";
 
 import { canEdit, requireWorkspace } from "@/auth/permissions";
+import { canRetryDelivery } from "@/lib/delivery-policy";
 import { RetryButton } from "@/components/deliveries/retry-button";
 import { listWorkspaceDeliveries } from "@/services/deliveries";
 import { listActiveForms } from "@/services/forms";
@@ -120,6 +121,9 @@ export default async function DeliveriesPage({
                     >
                       {delivery.formName}
                     </Link>
+                    <code className="block text-xs text-slate-600">
+                      {delivery.eventType}
+                    </code>
                   </td>
                   <td className="px-4 py-3">{delivery.endpointName}</td>
                   <td className="px-4 py-3">
@@ -128,15 +132,15 @@ export default async function DeliveriesPage({
                     </Badge>
                   </td>
                   <td className="px-4 py-3">{delivery.attemptCount}</td>
-                  <td className="max-w-sm truncate px-4 py-3 text-slate-600">
-                    {delivery.lastError ?? "—"}
+                  <td className="max-w-sm wrap-anywhere px-4 py-3 text-slate-600">
+                    {delivery.lastError ? t(delivery.lastError) : "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <RetryButton
                       deliveryId={delivery.id}
                       disabled={
                         !canEdit(workspace.role) ||
-                        delivery.status !== "failed" ||
+                        !canRetryDelivery(delivery) ||
                         !delivery.endpointEnabled ||
                         delivery.endpointArchivedAt !== null
                       }

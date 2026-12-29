@@ -11,11 +11,17 @@ import {
   Label,
 } from "@form-forge/ui";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 
 import { readApiData } from "@/lib/client-api";
 
-type Endpoint = { enabled: boolean; id: string; name: string; url: string };
+type Endpoint = {
+  enabled: boolean;
+  sendCancellations: boolean;
+  id: string;
+  name: string;
+  url: string;
+};
 
 export const WebhookEndpointCard = ({
   canManage,
@@ -30,15 +36,30 @@ export const WebhookEndpointCard = ({
 }) => {
   const { t } = useUiTranslation();
   const router = useRouter();
-  const [name, setName] = useState(endpoint.name);
-  const [url, setUrl] = useState(endpoint.url);
+  const [edits, setEdits] = useState<
+    Partial<Pick<Endpoint, "name" | "url" | "sendCancellations">>
+  >({});
+  const { name, url, sendCancellations } = { ...endpoint, ...edits };
+  const changes = {
+    ...(name === endpoint.name ? {} : { name }),
+    ...(url === endpoint.url ? {} : { url }),
+    ...(sendCancellations === endpoint.sendCancellations
+      ? {}
+      : { sendCancellations }),
+  };
   const [error, setError] = useState<string>();
-  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const pending = saving || refreshing;
   const [secret, setSecret] = useState<string>();
   const base = `/api/admin/workspaces/${workspaceSlug}/forms/${formId}/webhooks/${endpoint.id}`;
 
-  const request = async (path: string, init: RequestInit) => {
-    setPending(true);
+  const request = async (
+    path: string,
+    init: RequestInit,
+    savedEdits = false,
+  ) => {
+    setSaving(true);
     setError(undefined);
     try {
       const response = await fetch(path, {
@@ -50,7 +71,10 @@ export const WebhookEndpointCard = ({
         t("Webhook update failed"),
       );
       if (updated.secret) setSecret(updated.secret);
-      router.refresh();
+      startTransition(() => {
+        if (savedEdits) setEdits({});
+        router.refresh();
+      });
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -58,7 +82,7 @@ export const WebhookEndpointCard = ({
           : t("Webhook update failed"),
       );
     } finally {
-      setPending(false);
+      setSaving(false);
     }
   };
 
@@ -77,7 +101,9 @@ export const WebhookEndpointCard = ({
             id={`endpoint-name-${endpoint.id}`}
             disabled={!canManage || pending}
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) =>
+              setEdits({ ...edits, name: event.target.value })
+            }
           />
         </div>
         <div className="space-y-2">
@@ -89,9 +115,22 @@ export const WebhookEndpointCard = ({
             disabled={!canManage || pending}
             type="url"
             value={url}
-            onChange={(event) => setUrl(event.target.value)}
+            onChange={(event) =>
+              setEdits({ ...edits, url: event.target.value })
+            }
           />
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={sendCancellations}
+            disabled={!canManage || pending}
+            onChange={(event) =>
+              setEdits({ ...edits, sendCancellations: event.target.checked })
+            }
+          />
+          {t("Send registration cancellations")}
+        </label>
         {error ? <Alert>{error}</Alert> : null}
         {secret ? (
           <Alert tone="success">
@@ -102,14 +141,23 @@ export const WebhookEndpointCard = ({
         {canManage ? (
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={pending || !name.trim() || !url.trim()}
+              disabled={
+                pending ||
+                !name.trim() ||
+                !url.trim() ||
+                !Object.keys(changes).length
+              }
               size="sm"
               variant="secondary"
               onClick={() =>
-                void request(base, {
-                  body: JSON.stringify({ name, url }),
-                  method: "PATCH",
-                })
+                void request(
+                  base,
+                  {
+                    body: JSON.stringify(changes),
+                    method: "PATCH",
+                  },
+                  true,
+                )
               }
             >
               {t("Save")}

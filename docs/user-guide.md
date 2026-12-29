@@ -353,8 +353,19 @@ If the field was absent, hidden or unanswered, only the form total changes.
 Refresh the public page or iframe to see availability. The schedule, manual
 pause and other limits still apply.
 
+To sync an external participant list, open the form's **Webhooks** page as
+an owner. Select **Send registration cancellations** on the desired endpoint
+and click **Save**. This option is off by default. It applies only to future
+cancellations. All active endpoints still receive new responses.
+
+Open **Delivery history** on the response to check `submission.created` and
+`submission.cancelled` separately. If the daily delivery quota runs out, the
+place is still released. Retry the failed cancellation after 00:00 UTC.
+Wait for delivery before deleting the response, which removes queued work.
+See [Webhooks](webhooks.md) for a receiver that handles out-of-order events.
+
 Cancellation keeps the answers, delivery history and queued work. It does
-not refund daily quota or send a webhook. CSV exports still include the
+not refund daily quota. CSV exports still include the
 response with the same columns. Deleting a response never frees a place.
 If you need to do both, cancel first. The audit log keeps the cancellation
 after deletion.

@@ -78,6 +78,13 @@
       "when": 1798360604158,
       "tag": "0010_registration_cancellation",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798529180567,
+      "tag": "0011_cancellation_webhooks",
+      "breakpoints": true
     }
   ]
 }

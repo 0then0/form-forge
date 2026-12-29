@@ -25,6 +25,7 @@ import { reconcileSubmissionDeliveryStatus } from "./submission-delivery-status"
 const webhookEndpointInputSchema = z
   .object({
     name: z.string().trim().min(1).max(120),
+    sendCancellations: z.boolean().optional(),
     url: z.url().max(2_000),
   })
   .strict();
@@ -32,6 +33,7 @@ const webhookEndpointUpdateSchema = z
   .object({
     enabled: z.boolean().optional(),
     name: z.string().trim().min(1).max(120).optional(),
+    sendCancellations: z.boolean().optional(),
     url: z.url().max(2_000).optional(),
   })
   .strict()
@@ -105,6 +107,7 @@ export const listWebhookEndpoints = async (
     .select({
       createdAt: webhookEndpoints.createdAt,
       enabled: webhookEndpoints.enabled,
+      sendCancellations: webhookEndpoints.sendCancellations,
       id: webhookEndpoints.id,
       name: webhookEndpoints.name,
       url: webhookEndpoints.url,
@@ -163,11 +166,13 @@ export const createWebhookEndpoint = async (
       .values({
         formId: validFormId,
         name: parsed.name,
+        sendCancellations: parsed.sendCancellations ?? false,
         secretCiphertext: encryptWebhookSecret(secret),
         url,
       })
       .returning({
         enabled: webhookEndpoints.enabled,
+        sendCancellations: webhookEndpoints.sendCancellations,
         id: webhookEndpoints.id,
         name: webhookEndpoints.name,
         url: webhookEndpoints.url,
@@ -177,7 +182,11 @@ export const createWebhookEndpoint = async (
     await tx.insert(auditLogs).values({
       action: "webhook_endpoint.created",
       actorId: workspace.user.id,
-      metadata: { name: created.name, url: created.url },
+      metadata: {
+        name: created.name,
+        url: created.url,
+        sendCancellations: created.sendCancellations,
+      },
       resourceId: created.id,
       resourceType: "webhook_endpoint",
       workspaceId: workspace.id,
@@ -205,9 +214,10 @@ export const updateWebhookEndpoint = async (
     const [updated] = await tx
       .update(webhookEndpoints)
       .set({
-        ...(parsed.enabled === undefined ? {} : { enabled: parsed.enabled }),
-        ...(parsed.name === undefined ? {} : { name: parsed.name }),
-        ...(url === undefined ? {} : { url }),
+        enabled: parsed.enabled,
+        sendCancellations: parsed.sendCancellations,
+        name: parsed.name,
+        url,
         updatedAt: new Date(),
       })
       .where(
@@ -219,6 +229,7 @@ export const updateWebhookEndpoint = async (
       )
       .returning({
         enabled: webhookEndpoints.enabled,
+        sendCancellations: webhookEndpoints.sendCancellations,
         id: webhookEndpoints.id,
         name: webhookEndpoints.name,
         url: webhookEndpoints.url,

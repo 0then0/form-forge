@@ -37,6 +37,10 @@ export const formStatusEnum = pgEnum("form_status", [
   "published",
   "archived",
 ]);
+export const webhookEventTypeEnum = pgEnum("webhook_event_type", [
+  "submission.created",
+  "submission.cancelled",
+]);
 export const deliveryStatusEnum = pgEnum("delivery_status", [
   "pending",
   "processing",
@@ -313,6 +317,7 @@ export const webhookEndpoints = pgTable(
     url: text("url").notNull(),
     secretCiphertext: text("secret_ciphertext").notNull(),
     enabled: boolean("enabled").default(true).notNull(),
+    sendCancellations: boolean("send_cancellations").default(false).notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     ...timestamps,
   },
@@ -329,6 +334,10 @@ export const webhookDeliveries = pgTable(
     endpointId: uuid("endpoint_id")
       .notNull()
       .references(() => webhookEndpoints.id),
+    eventType: webhookEventTypeEnum("event_type")
+      .default("submission.created")
+      .notNull(),
+    quotaBlocked: boolean("quota_blocked").default(false).notNull(),
     status: deliveryStatusEnum("status").default("pending").notNull(),
     attemptCount: integer("attempt_count").default(0).notNull(),
     manualRetryCount: integer("manual_retry_count").default(0).notNull(),
@@ -340,9 +349,10 @@ export const webhookDeliveries = pgTable(
     ...timestamps,
   },
   (table) => [
-    uniqueIndex("webhook_deliveries_submission_endpoint_idx").on(
+    uniqueIndex("webhook_deliveries_submission_endpoint_event_idx").on(
       table.submissionId,
       table.endpointId,
+      table.eventType,
     ),
     index("webhook_deliveries_status_idx").on(table.status, table.updatedAt),
     index("webhook_deliveries_due_idx").on(

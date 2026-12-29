@@ -62,6 +62,7 @@ describe("admin actions", () => {
         canManage
         endpoint={{
           enabled: true,
+          sendCancellations: false,
           id: "endpoint-id",
           name: "Primary",
           url: "https://example.com/webhook",
@@ -75,6 +76,42 @@ describe("admin actions", () => {
 
     expect(requestBody).toEqual({ enabled: false });
     expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("editing the name preserves a subscription enabled in another tab", async () => {
+    let patch: unknown;
+    server.use(
+      http.patch(
+        "/api/admin/workspaces/workspace/forms/form-id/webhooks/endpoint-id",
+        async ({ request }) => {
+          patch = await request.json();
+          return HttpResponse.json({ data: { sendCancellations: true } });
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    const card = (sendCancellations: boolean) => (
+      <WebhookEndpointCard
+        canManage
+        endpoint={{
+          enabled: true,
+          sendCancellations,
+          id: "endpoint-id",
+          name: "Primary",
+          url: "https://example.com/webhook",
+        }}
+        formId="form-id"
+        workspaceSlug="workspace"
+      />
+    );
+    const { rerender } = render(card(false));
+    await user.type(screen.getByLabelText("Name"), " receiver");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(patch).toEqual({ name: "Primary receiver" });
+    rerender(card(true));
+    expect(
+      screen.getByRole("checkbox", { name: "Send registration cancellations" }),
+    ).toBeChecked();
   });
 
   it("renders membership controls as read-only for non-owners", () => {
