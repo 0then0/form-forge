@@ -7,6 +7,8 @@ release also includes detailed upgrade instructions.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-29
+
 ### Added
 
 - Owners can enable signed `submission.cancelled` webhooks per endpoint.
@@ -14,6 +16,10 @@ release also includes detailed upgrade instructions.
   the place even when delivery fails or the daily webhook quota is exhausted.
   Migration `0011_cancellation_webhooks` preserves previous deliveries as
   `submission.created` and leaves cancellation notifications off by default.
+
+### Changed
+
+- Updated Next.js, React types, Sentry, Radix UI, TanStack and Vite.
 
 ## [0.13.0] - 2026-12-27
 
@@ -179,7 +185,8 @@ for maintenance and rollback requirements.
 See the [0.1.0 release notes](https://github.com/0then0/form-forge/releases/tag/v0.1.0)
 for upgrade limitations and the earlier release candidates.
 
-[Unreleased]: https://github.com/0then0/form-forge/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/0then0/form-forge/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/0then0/form-forge/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/0then0/form-forge/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/0then0/form-forge/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/0then0/form-forge/compare/v0.10.0...v0.11.0

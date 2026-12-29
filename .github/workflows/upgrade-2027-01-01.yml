@@ -33,7 +33,7 @@ jobs:
 
       - name: Require the released application and migration set
         run: |
-          git diff --exit-code --quiet f4ad7fc47fca6541d8baf128caf94642b94e5238 HEAD -- . ':(exclude).github/**' ':(exclude)docs/**' ':(exclude)*.md'
+          git diff --exit-code --quiet refs/tags/v0.14.0 HEAD -- . ':(exclude).github/**' ':(exclude)docs/**' ':(exclude)*.md'
 
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
 
-      - name: Apply missing migrations through v0.13.0 and verify Neon
+      - name: Apply missing migrations through v0.14.0 and verify Neon
         working-directory: apps/web
         env:
           DATABASE_URL: ${{ secrets.NEON_MIGRATION_DATABASE_URL }}
@@ -67,7 +67,7 @@ jobs:
             try {
               await client.connect();
               const { rows } = await client.query(
-                "select hash, created_at from drizzle.__drizzle_migrations order by created_at limit 12",
+                "select hash, created_at from drizzle.__drizzle_migrations order by created_at limit 13",
               );
               if (rows.length < 8 || rows.length > expected.length ||
                   (complete && rows.length !== expected.length) ||
@@ -78,13 +78,26 @@ jobs:
               if (complete) {
                 await client.query("select opens_at, option_seats, occupied_count from forms limit 0");
                 await client.query("select cancelled_at, cancelled_by from submissions limit 0");
+                await client.query("select send_cancellations from webhook_endpoints limit 0");
+                await client.query("select event_type, quota_blocked from webhook_deliveries limit 0");
+                const index = await client.query(`
+                  select 1 from pg_index
+                  where indrelid = 'webhook_deliveries'::regclass
+                    and indexrelid = 'webhook_deliveries_submission_endpoint_event_idx'::regclass
+                    and indisunique and indisvalid and indpred is null and indnkeyatts = 3
+                    and pg_get_indexdef(indexrelid, 1, true) = 'submission_id'
+                    and pg_get_indexdef(indexrelid, 2, true) = 'endpoint_id'
+                    and pg_get_indexdef(indexrelid, 3, true) = 'event_type'
+                    and to_regclass('webhook_deliveries_submission_endpoint_idx') is null
+                `);
+                if (!index.rowCount) throw new Error("Unexpected webhook index");
               }
             } finally {
               await client.end();
             }
           }
           try {
-            if (!process.env.DATABASE_URL || expected.length !== 11) throw new Error();
+            if (!process.env.DATABASE_URL || expected.length !== 12) throw new Error();
             await verify(false);
             if (await runMigrations()) throw new Error();
             await verify(true);
