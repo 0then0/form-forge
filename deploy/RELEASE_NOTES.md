@@ -1,23 +1,29 @@
-# 0.13.0
+# 0.14.0
 
-Owners and editors can cancel a registration from its submission page.
-Confirmation shows the original option and the change in occupied places.
-The list marks cancelled registrations. The detail shows who cancelled and
-when. Cancellation preserves answers, processing status, webhook history and
-daily quota usage. Deleting a response still releases no places.
+Owners can enable signed `submission.cancelled` events separately for each
+webhook endpoint. Existing endpoints continue to receive creation events
+only until opted in. Delivery history shows the event, attempts and quota
+failures. A failed delivery does not prevent a cancellation.
 
-## Upgrade from 0.12.0
+Receivers should remember cancelled submission IDs even when the cancellation
+arrives before creation. A replacement registration has a different ID.
+See the [webhook guide](https://github.com/0then0/form-forge/blob/v0.14.0/docs/webhooks.md)
+for an example. This release also updates Next.js, React types, Sentry,
+Radix UI, TanStack and Vite.
+
+## Upgrade from 0.13.0
 
 Back up the database, scheduler state and application keys. Stop writes and
 workers. Follow the [installation guide](README.md) to apply migration
-`0010_registration_cancellation` before starting the updated application.
-It initializes occupied places from saved form and option counts, including
-previously deleted responses. No new environment variables are required.
+`0011_cancellation_webhooks` before starting the updated application.
+It preserves delivery IDs and attempts, marks existing deliveries as
+`submission.created` and makes uniqueness depend on the event type as well
+as the submission and endpoint. No new environment variables are required.
 
-Keep older writers offline after migration. They cannot maintain occupancy
-and would ignore cancellations. If you need to roll back, keep intake paused
-until you can run a compatible version or restore a consistent backup.
-Preserve migration history.
+Keep older workers offline. They cannot distinguish cancellation deliveries
+from creation deliveries. The previous unique index cannot represent both
+events for one submission and endpoint. To roll back, pause intake and
+restore a consistent pre-upgrade backup or deploy a compatible fix.
 
 ## Verification
 
