@@ -134,14 +134,6 @@ commit. Requests are not retried automatically, to avoid duplicate builds; check
 Deploys before running the workflow again after a network error. Keep automatic
 publishing enabled if successful builds should go live immediately.
 
-The [one-time upgrade](../.github/workflows/upgrade-2027-01-01.yml) is scheduled
-for 2027-01-01 at 03:00 UTC. Keep writes and workers stopped from before the
-upgrade until Netlify publishes the new application. Back up the database first.
-The workflow checks that the application matches v0.14.0, applies missing
-migrations through `0011`, verifies the journal, columns and webhook uniqueness index,
-then requests a production build. It refuses reruns. If it fails, check Neon migration history
-and Netlify deploys before using either manual workflow for recovery.
-
 Routine deploys do not run migrations. After changing
 background function definitions, [sync Inngest](#5-deploy-and-sync-inngest)
 again.
